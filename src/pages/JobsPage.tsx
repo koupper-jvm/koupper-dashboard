@@ -49,9 +49,9 @@ function JobCard({ job, selected, onClick }: { job: Job; selected: boolean; onCl
         <div className="job-card-pipeline">
           <div className="job-pipeline-bar">
             <div className="job-pipeline-fill"
-              style={{ width: `${((job.pipelineStep ?? 0) / job.pipelineTotal) * 100}%`, background: color }} />
+              style={{ width: `${((job.pipelineStep ?? 0) + 1) / job.pipelineTotal * 100}%`, background: color }} />
           </div>
-          <span className="job-pipeline-label">{job.pipelineStep}/{job.pipelineTotal}</span>
+          <span className="job-pipeline-label">{(job.pipelineStep ?? 0) + 1}/{job.pipelineTotal}</span>
         </div>
       )}
     </div>
@@ -348,14 +348,12 @@ function JobDetailPanel({ jobRef, onRetry, onPurge }: {
           </Section>
         )}
 
-        {/* Input — only show section when there's actual runtime data or no schema inputType */}
-        {(inputData || !detail?.schema?.inputType) && (
+        {/* Input — only show when there's actual runtime data */}
+        {(inputData != null) && (
           <Section title="Input">
             {loadingDetail
               ? <span style={{ fontSize: 12, color: 'var(--muted)' }}>Cargando…</span>
-              : inputData
-                ? <InputView input={inputData} />
-                : <span style={{ fontSize: 12, color: 'var(--muted)' }}>Sin parámetros (script usa env vars del sistema)</span>
+              : <InputView input={inputData} />
             }
           </Section>
         )}

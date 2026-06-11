@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronRight, ChevronLeft, Check, Zap, Cloud, MessageCircle, RefreshCw } from 'lucide-react'
 
-type Step = 'welcome' | 'primary' | 'cloud' | 'telegram' | 'done'
+type Step = 'welcome' | 'primary' | 'cloud' | 'telegram' | 'restarting' | 'done'
 
 interface LLMProvider {
   name: string
@@ -114,12 +114,39 @@ export function SetupPage() {
         })
       }
 
-      setStep('done')
+      // Trigger full stack restart — backend responds before killing itself
+      const restartRes = await fetch('/api/restart', { method: 'POST' })
+      if (restartRes.ok) {
+        setStep('restarting')
+        pollUntilReady()
+      } else {
+        setStep('done')
+      }
     } catch (e: any) {
       setError(e.message ?? 'Unknown error')
     } finally {
       setSaving(false)
     }
+  }
+
+  function pollUntilReady() {
+    const deadline = Date.now() + 60_000
+    const interval = setInterval(async () => {
+      if (Date.now() > deadline) {
+        clearInterval(interval)
+        setStep('done')
+        return
+      }
+      try {
+        const res = await fetch('/api/setup/status')
+        if (res.ok) {
+          clearInterval(interval)
+          navigate('/')
+        }
+      } catch {
+        // server still restarting — keep polling
+      }
+    }, 2000)
   }
 
   if (alreadyConfigured === null) return null
@@ -348,16 +375,27 @@ export function SetupPage() {
           </div>
         )}
 
-        {/* DONE */}
+        {/* RESTARTING */}
+        {step === 'restarting' && (
+          <div className="setup-step setup-done">
+            <div className="setup-done-ring"><RefreshCw size={28} className="spin" /></div>
+            <h2 className="setup-title">Restarting CORTEX…</h2>
+            <p className="setup-subtitle">
+              Applying your configuration. This takes about 10 seconds.
+            </p>
+          </div>
+        )}
+
+        {/* DONE — fallback if restart endpoint unavailable */}
         {step === 'done' && (
           <div className="setup-step setup-done">
             <div className="setup-done-ring">✓</div>
-            <h2 className="setup-title">CORTEX is ready</h2>
+            <h2 className="setup-title">Configuration saved</h2>
             <p className="setup-subtitle">
-              Configuration saved. Restart CORTEX to apply the new providers.
+              Run the start script to apply the new configuration.
             </p>
             <div className="setup-done-info">
-              <code>bash ~/.koupper/bin/koupper-start.sh</code>
+              <code>~/develop/cortex/scripts/cortex-start.sh</code>
             </div>
             <button className="setup-btn-primary" onClick={() => navigate('/')}>
               Go to Dashboard <ChevronRight size={16} />
