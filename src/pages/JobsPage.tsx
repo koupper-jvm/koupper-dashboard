@@ -181,10 +181,9 @@ function SchemaBlock({ label, typeName, fields, accent, emptyHint }: {
 }
 
 function SchemaView({ schema }: { schema: AgentSchema }) {
-  const inputEmptyHint = schema.envVars && schema.envVars.length > 0 ? 'vía env vars' : 'sin tipo de entrada'
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <SchemaBlock label="Input" typeName={schema.inputType} fields={schema.inputFields} accent="var(--accent)" emptyHint={inputEmptyHint} />
+      <SchemaBlock label="Input" typeName={schema.inputType} fields={schema.inputFields} accent="var(--accent)" emptyHint="—" />
       <SchemaBlock label="Output" typeName={schema.outputType ?? 'Unit'} fields={schema.outputType === 'Unit' ? undefined : schema.outputFields} accent={schema.outputType === 'Unit' ? 'var(--muted)' : '#4ade80'} />
       {schema.envVars && schema.envVars.length > 0 && (
         <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 14px' }}>
@@ -357,17 +356,13 @@ function JobDetailPanel({ jobRef, onRetry, onPurge }: {
             ? <span style={{ fontSize: 12, color: 'var(--muted)' }}>Cargando…</span>
             : inputData != null
               ? <InputView input={inputData} />
-              : detail?.schema?.envVars && detail.schema.envVars.length > 0
+              : detail?.schema?.inputType
                 ? <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
-                    Parámetros vía env vars — ver sección Tipo
+                    Input pasado en memoria entre steps del pipeline
                   </span>
-                : detail?.schema?.inputType
-                  ? <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
-                      Input pasado en memoria entre steps del pipeline
-                    </span>
-                  : <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
-                      Sin parámetros de entrada
-                    </span>
+                : <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
+                    Sin parámetros de entrada
+                  </span>
           }
         </Section>
 
