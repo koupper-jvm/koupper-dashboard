@@ -55,15 +55,15 @@ function JobCard({ job, selected, onClick }: { job: Job; selected: boolean; onCl
       </div>
       <div className="job-card-meta">
         <span className="job-card-queue" title="Queue">⬡ {job.queue}</span>
-        <span className="job-card-time">
-          <span className="meta-label">started</span> {job.time}
-          <span style={{ marginLeft: 5, color: 'var(--muted)', fontSize: 10 }}>
-            {jobDateLabel(job.finishedAt) ?? new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })}
-          </span>
-        </span>
         {job.status === 'PROCESSING' && elapsedSince(job.time) && (
           <span className="job-card-elapsed">{elapsedSince(job.time)}</span>
         )}
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+        <span style={{ fontSize: 10, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          {jobDateLabel(job.finishedAt) ?? new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })}
+        </span>
+        <span style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--mono)' }}>{job.time}</span>
       </div>
       {job.pipelineTotal && (
         <div className="job-card-pipeline">
@@ -431,7 +431,14 @@ export function JobsPage() {
     setFilter(param)
   }, [searchParams])
 
-  const jobs = snapshot?.jobs ?? []
+  const STATUS_ORDER: Record<string, number> = { PROCESSING: 0, PENDING: 1, FAILED: 2, DEAD: 2, DONE: 3 }
+  const jobs = [...(snapshot?.jobs ?? [])].sort((a, b) => {
+    const so = (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9)
+    if (so !== 0) return so
+    const ta = a.finishedAt ? new Date(a.finishedAt.replace(/(\.\d{3})\d+/, '$1')).getTime() : 0
+    const tb = b.finishedAt ? new Date(b.finishedAt.replace(/(\.\d{3})\d+/, '$1')).getTime() : 0
+    return tb - ta
+  })
   const filtered = filter === 'all' ? jobs : jobs.filter(j => j.status === filter)
 
   async function retryJob() {
