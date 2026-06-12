@@ -126,7 +126,6 @@ export function AgentDetailPanel({ agent, sourceCode: _sourceCode, onClose }: Pr
             {agent.running ? '⬤ RUNNING' : '○ IDLE'}
           </span>
           {agent.persistent && <span className="adp-badge badge-persistent">PERSISTENT</span>}
-          <button className="close-btn" onClick={onClose}>✕</button>
         </div>
       </div>
 

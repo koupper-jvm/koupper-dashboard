@@ -122,6 +122,17 @@ export function AgentsPage() {
 
   const agents = snapshot?.agents ?? []
 
+  // Push a history entry when code-fullscreen opens so browser back closes it
+  useEffect(() => {
+    if (detailTab !== 'code') return
+    history.pushState({ agentCodeView: true }, '')
+    const handler = (e: PopStateEvent) => {
+      if ((e.state as any)?.agentCodeView !== true) setDetailTab('info')
+    }
+    window.addEventListener('popstate', handler)
+    return () => window.removeEventListener('popstate', handler)
+  }, [detailTab])
+
   useEffect(() => {
     if (tab === 'browse' && registry.length === 0) {
       setLoading(true)
