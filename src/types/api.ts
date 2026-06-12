@@ -5,6 +5,7 @@ export interface Job {
   queue: string
   status: JobStatus
   time: string
+  finishedAt?: string | null
   result?: string | null
   pipelineId?: string | null
   pipelineStep?: number | null

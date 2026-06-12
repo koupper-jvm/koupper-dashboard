@@ -13,6 +13,22 @@ function scriptName(id: string) {
   return id.replace(/-\d+$/, '')
 }
 
+function jobDateLabel(finishedAt?: string | null): string | null {
+  if (!finishedAt) return null
+  try {
+    const d = new Date(finishedAt)
+    if (isNaN(d.getTime())) return null
+    const now = new Date()
+    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const jobMidnight   = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+    const diffDays = Math.round((todayMidnight.getTime() - jobMidnight.getTime()) / 86_400_000)
+    if (diffDays === 0) return null
+    if (diffDays === 1) return 'ayer'
+    if (diffDays < 7)  return `hace ${diffDays} días`
+    return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
+  } catch { return null }
+}
+
 function elapsedSince(hhmmss: string): string {
   try {
     const [hh, mm, ss] = hhmmss.split(':').map(Number)
@@ -40,7 +56,14 @@ function JobCard({ job, selected, onClick }: { job: Job; selected: boolean; onCl
       </div>
       <div className="job-card-meta">
         <span className="job-card-queue" title="Queue">⬡ {job.queue}</span>
-        <span className="job-card-time"><span className="meta-label">started</span> {job.time}</span>
+        <span className="job-card-time">
+          <span className="meta-label">started</span> {job.time}
+          {jobDateLabel(job.finishedAt) && (
+            <span style={{ marginLeft: 5, color: '#fbbf24', fontSize: 10, fontWeight: 600 }}>
+              ({jobDateLabel(job.finishedAt)})
+            </span>
+          )}
+        </span>
         {job.status === 'PROCESSING' && elapsedSince(job.time) && (
           <span className="job-card-elapsed">{elapsedSince(job.time)}</span>
         )}
