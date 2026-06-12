@@ -431,13 +431,12 @@ export function JobsPage() {
     setFilter(param)
   }, [searchParams])
 
-  const STATUS_ORDER: Record<string, number> = { PROCESSING: 0, PENDING: 1, FAILED: 2, DEAD: 2, DONE: 3 }
+  const parseTs = (iso?: string | null) => iso ? new Date(iso.replace(/(\.\d{3})\d+/, '$1')).getTime() : 0
+  const isActive = (s: string) => s === 'PROCESSING' || s === 'PENDING'
   const jobs = [...(snapshot?.jobs ?? [])].sort((a, b) => {
-    const so = (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9)
-    if (so !== 0) return so
-    const ta = a.finishedAt ? new Date(a.finishedAt.replace(/(\.\d{3})\d+/, '$1')).getTime() : 0
-    const tb = b.finishedAt ? new Date(b.finishedAt.replace(/(\.\d{3})\d+/, '$1')).getTime() : 0
-    return tb - ta
+    const aAct = isActive(a.status), bAct = isActive(b.status)
+    if (aAct !== bAct) return aAct ? -1 : 1
+    return parseTs(b.finishedAt) - parseTs(a.finishedAt)
   })
   const filtered = filter === 'all' ? jobs : jobs.filter(j => j.status === filter)
 
