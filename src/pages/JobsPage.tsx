@@ -149,10 +149,10 @@ function parseKotlinValue(str: string): unknown {
 
 function FieldList({ fields }: { fields: AgentSchemaField[] }) {
   return (
-    <div style={{ paddingLeft: 10, borderLeft: '2px solid var(--border)', marginTop: 6 }}>
+    <div style={{ paddingLeft: 12, borderLeft: '2px solid var(--border)', marginTop: 8, display: 'flex', flexDirection: 'column', gap: 5 }}>
       {fields.map(f => (
-        <div key={f.name} style={{ display: 'flex', gap: 6, fontSize: 11, marginBottom: 3, fontFamily: 'var(--mono)' }}>
-          <span style={{ color: 'var(--text-secondary)', minWidth: 100, flexShrink: 0 }}>{f.name}</span>
+        <div key={f.name} style={{ display: 'flex', gap: 8, fontSize: 11, fontFamily: 'var(--mono)' }}>
+          <span style={{ color: 'var(--text-secondary)', minWidth: 110, flexShrink: 0 }}>{f.name}</span>
           <span style={{ color: '#7dd3fc' }}>{f.type}</span>
           {f.default !== undefined && <span style={{ color: 'var(--muted)' }}>= {f.default}</span>}
         </div>
@@ -161,57 +161,56 @@ function FieldList({ fields }: { fields: AgentSchemaField[] }) {
   )
 }
 
-function SchemaView({ schema }: { schema: AgentSchema }) {
-  const mono = { fontFamily: 'var(--mono)', fontSize: 12 }
+function SchemaBlock({ label, typeName, fields, accent, emptyHint }: {
+  label: string; typeName?: string; fields?: AgentSchemaField[]; accent: string; emptyHint?: string
+}) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* Input type */}
-      <div>
-        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 6 }}>Input</div>
-        {schema.inputType
-          ? <>
-              <code style={{ ...mono, color: 'var(--accent)' }}>{schema.inputType}</code>
-              {schema.inputFields && <FieldList fields={schema.inputFields} />}
-            </>
-          : <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>() — sin parámetros tipados</span>
-        }
-        {schema.envVars && schema.envVars.length > 0 && (
-          <div style={{ marginTop: 8 }}>
-            <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 4 }}>Env vars usadas</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {schema.envVars.map(ev => (
-                <div key={ev.name} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11, fontFamily: 'var(--mono)' }}>
-                  <code style={{ color: '#fbbf24', flexShrink: 0 }}>{ev.name}</code>
-                  <span style={{ color: 'var(--muted)' }}>=</span>
-                  {ev.value != null
-                    ? <span style={{ color: 'var(--text-secondary)', wordBreak: 'break-all' }}>{ev.value}</span>
-                    : <span style={{ color: 'var(--muted)', fontStyle: 'italic' }}>not set</span>
-                  }
-                </div>
-              ))}
-            </div>
+    <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 14px' }}>
+      <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 6 }}>{label}</div>
+      {typeName
+        ? <>
+            <code style={{ fontFamily: 'var(--mono)', fontSize: 13, color: accent }}>{typeName}</code>
+            {fields && fields.length > 0 && <FieldList fields={fields} />}
+          </>
+        : <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
+            {emptyHint ?? '—'}
+          </span>
+      }
+    </div>
+  )
+}
+
+function SchemaView({ schema }: { schema: AgentSchema }) {
+  const inputEmptyHint = schema.envVars && schema.envVars.length > 0 ? 'vía env vars' : 'sin tipo de entrada'
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <SchemaBlock label="Input" typeName={schema.inputType} fields={schema.inputFields} accent="var(--accent)" emptyHint={inputEmptyHint} />
+      <SchemaBlock label="Output" typeName={schema.outputType ?? 'Unit'} fields={schema.outputType === 'Unit' ? undefined : schema.outputFields} accent={schema.outputType === 'Unit' ? 'var(--muted)' : '#4ade80'} />
+      {schema.envVars && schema.envVars.length > 0 && (
+        <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 14px' }}>
+          <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 8 }}>Env vars</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {schema.envVars.map(ev => (
+              <div key={ev.name} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11, fontFamily: 'var(--mono)' }}>
+                <code style={{ color: '#fbbf24', flexShrink: 0, minWidth: 120 }}>{ev.name}</code>
+                <span style={{ color: 'var(--muted)' }}>=</span>
+                {ev.value != null
+                  ? <span style={{ color: 'var(--text-secondary)', wordBreak: 'break-all' }}>{ev.value}</span>
+                  : <span style={{ color: 'var(--muted)', fontStyle: 'italic' }}>not set</span>
+                }
+              </div>
+            ))}
           </div>
-        )}
-      </div>
-      {/* Output type */}
-      <div>
-        <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 6 }}>Output</div>
-        {schema.outputType === 'Unit'
-          ? <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>Unit — sin retorno</span>
-          : <>
-              <code style={{ ...mono, color: '#4ade80' }}>{schema.outputType ?? '?'}</code>
-              {schema.outputFields && <FieldList fields={schema.outputFields} />}
-            </>
-        }
-      </div>
+        </div>
+      )}
     </div>
   )
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div style={{ marginBottom: 20 }}>
-      <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid var(--border)' }}>
+    <div style={{ marginBottom: 24 }}>
+      <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid var(--border)' }}>
         {title}
       </div>
       {children}
@@ -249,8 +248,12 @@ function JobDetailPanel({ jobRef, onRetry, onPurge }: {
   const color  = STATUS_COLOR[status] ?? '#6e7681'
   const name   = detail?.fileName ?? scriptName(jobRef.id)
 
-  // Input: explicit input object, or env vars if that's what the job used
-  const inputData: unknown = detail?.input ?? detail?.env ?? null
+  // Input: explicit input object (parsed if it came back as a JSON string), or env vars
+  const rawInput = (detail as Record<string, unknown> | null)?.input ?? (detail as Record<string, unknown> | null)?.env ?? null
+  const inputData: unknown = rawInput == null ? null
+    : typeof rawInput === 'string'
+      ? (() => { try { return JSON.parse(rawInput) } catch { return rawInput } })()
+      : rawInput
 
   // Output: result from file (priority) or snapshot
   // API may return result as already-parsed object or as a JSON string
@@ -348,15 +351,25 @@ function JobDetailPanel({ jobRef, onRetry, onPurge }: {
           </Section>
         )}
 
-        {/* Input — only show when there's actual runtime data */}
-        {(inputData != null) && (
-          <Section title="Input">
-            {loadingDetail
-              ? <span style={{ fontSize: 12, color: 'var(--muted)' }}>Cargando…</span>
-              : <InputView input={inputData} />
-            }
-          </Section>
-        )}
+        {/* Input — always show */}
+        <Section title="Input">
+          {loadingDetail
+            ? <span style={{ fontSize: 12, color: 'var(--muted)' }}>Cargando…</span>
+            : inputData != null
+              ? <InputView input={inputData} />
+              : detail?.schema?.envVars && detail.schema.envVars.length > 0
+                ? <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
+                    Parámetros vía env vars — ver sección Tipo
+                  </span>
+                : detail?.schema?.inputType
+                  ? <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
+                      Input pasado en memoria entre steps del pipeline
+                    </span>
+                  : <span style={{ fontSize: 12, color: 'var(--muted)', fontStyle: 'italic' }}>
+                      Sin parámetros de entrada
+                    </span>
+          }
+        </Section>
 
         {/* Output */}
         <Section title="Output">
