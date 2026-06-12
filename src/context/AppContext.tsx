@@ -5,6 +5,8 @@ import type { NodeInfo } from '../hooks/useNodes'
 const VOICE_MUTED_KEY  = 'cortex-voice-muted'
 const CHAT_OPEN_KEY   = 'cortex-chat-open'
 
+export interface PendingProvision { host: string; jobId: string }
+
 interface AppCtx {
   snapshot: SwarmSnapshot | null
   nodes: NodeInfo[]
@@ -15,6 +17,9 @@ interface AppCtx {
   voiceMuted: boolean
   toggleMute: () => void
   refreshNodes: () => void
+  pendingProvisions: PendingProvision[]
+  addPendingProvision: (p: PendingProvision) => void
+  removePendingProvision: (jobId: string) => void
 }
 
 const Ctx = createContext<AppCtx>({
@@ -23,6 +28,9 @@ const Ctx = createContext<AppCtx>({
   selectedJob: null, setSelectedJob: () => {},
   voiceMuted: false, toggleMute: () => {},
   refreshNodes: () => {},
+  pendingProvisions: [],
+  addPendingProvision: () => {},
+  removePendingProvision: () => {},
 })
 
 export function AppProvider({ snapshot, nodes, refreshNodes, children }: {
@@ -43,6 +51,7 @@ export function AppProvider({ snapshot, nodes, refreshNodes, children }: {
   const [voiceMuted, setVoiceMuted] = useState(
     () => localStorage.getItem(VOICE_MUTED_KEY) === 'true'
   )
+  const [pendingProvisions, setPendingProvisions] = useState<PendingProvision[]>([])
 
   function toggleMute() {
     setVoiceMuted(prev => {
@@ -52,8 +61,16 @@ export function AppProvider({ snapshot, nodes, refreshNodes, children }: {
     })
   }
 
+  function addPendingProvision(p: PendingProvision) {
+    setPendingProvisions(prev => [...prev.filter(x => x.host !== p.host), p])
+  }
+
+  function removePendingProvision(jobId: string) {
+    setPendingProvisions(prev => prev.filter(x => x.jobId !== jobId))
+  }
+
   return (
-    <Ctx.Provider value={{ snapshot, nodes, chatOpen, setChatOpen, selectedJob, setSelectedJob, voiceMuted, toggleMute, refreshNodes }}>
+    <Ctx.Provider value={{ snapshot, nodes, chatOpen, setChatOpen, selectedJob, setSelectedJob, voiceMuted, toggleMute, refreshNodes, pendingProvisions, addPendingProvision, removePendingProvision }}>
       {children}
     </Ctx.Provider>
   )

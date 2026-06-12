@@ -1,7 +1,7 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { Server, Wifi, WifiOff, Clock, Plus, Trash2, X, Play, FolderOpen } from 'lucide-react'
+import { Server, Wifi, WifiOff, Clock, Plus, Trash2, X, Play, FolderOpen, RefreshCw } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import type { NodeInfo } from '../hooks/useNodes'
 
@@ -62,7 +62,11 @@ interface ProvisionFormData {
   centralUrl: string
 }
 
-function ProvisionModal({ onClose }: { onClose: () => void }) {
+function ProvisionModal({ onClose, onProvisioned }: {
+  onClose: () => void
+  onProvisioned: (host: string, jobId: string) => void
+}) {
+  const { nodes } = useApp()
   const [form, setForm] = useState<ProvisionFormData>({
     host: '',
     user: 'pi',
@@ -75,20 +79,29 @@ function ProvisionModal({ onClose }: { onClose: () => void }) {
     centralUrl: '',
   })
   const [submitting, setSubmitting] = useState(false)
-  const [toast, setToast] = useState(false)
+  const [dupError, setDupError] = useState<string | null>(null)
 
   function set(field: keyof ProvisionFormData, value: string) {
     setForm(f => ({ ...f, [field]: value }))
+    if (field === 'host') setDupError(null)
   }
 
   const selectedRole = ROLES.find(r => r.value === form.role) ?? ROLES[0]
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!form.host.trim()) return
+    const host = form.host.trim()
+    if (!host) return
+
+    const existing = nodes.find(n => n.host === host)
+    if (existing) {
+      setDupError(`Ya registrado como "${existing.host}"`)
+      return
+    }
+
     setSubmitting(true)
     try {
-      await fetch('/api/run-agent', {
+      const res = await fetch('/api/run-agent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -96,7 +109,7 @@ function ProvisionModal({ onClose }: { onClose: () => void }) {
           queue: 'default',
           input: {
             action: 'install',
-            host: form.host,
+            host,
             user: form.user,
             password: form.password || undefined,
             port: parseInt(form.port, 10) || 22,
@@ -108,28 +121,13 @@ function ProvisionModal({ onClose }: { onClose: () => void }) {
           },
         }),
       })
+      const data = await res.json()
+      if (data.ok && data.jobId) {
+        onProvisioned(host, data.jobId)
+        return
+      }
     } catch { /* ignore */ }
     setSubmitting(false)
-    setToast(true)
-  }
-
-  if (toast) {
-    return (
-      <div className="modal-overlay" onClick={onClose}>
-        <div className="modal-box" onClick={e => e.stopPropagation()}>
-          <div className="modal-header">
-            <span className="modal-title">Provisioning queued</span>
-            <button className="icon-btn" onClick={onClose}><X size={16} /></button>
-          </div>
-          <div className="modal-toast">
-            Provisioning started — check Jobs for progress.
-          </div>
-          <div className="modal-footer">
-            <button className="modal-submit" onClick={onClose}>Close</button>
-          </div>
-        </div>
-      </div>
-    )
   }
 
   return (
@@ -144,7 +142,11 @@ function ProvisionModal({ onClose }: { onClose: () => void }) {
             <div className="modal-field">
               <label className="modal-label">Host (IP o hostname) *</label>
               <input className="modal-input" value={form.host} onChange={e => set('host', e.target.value)}
-                placeholder="192.168.1.100" required />
+                placeholder="192.168.1.100" required
+                style={dupError ? { borderColor: '#ff007a' } : undefined} />
+              {dupError && (
+                <span style={{ fontSize: 11, color: '#ff007a', marginTop: 4, display: 'block' }}>{dupError}</span>
+              )}
             </div>
             <div className="modal-row">
               <div className="modal-field">
@@ -214,7 +216,7 @@ function ProvisionModal({ onClose }: { onClose: () => void }) {
           </div>
           <div className="modal-footer">
             <button type="button" className="modal-cancel" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="modal-submit" disabled={submitting || !form.host.trim()}>
+            <button type="submit" className="modal-submit" disabled={submitting || !form.host.trim() || !!dupError}>
               {submitting ? 'Iniciando…' : 'Provision'}
             </button>
           </div>
@@ -532,11 +534,73 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
   )
 }
 
+function PendingNodeCard({ host, jobId }: { host: string; jobId: string }) {
+  const navigate = useNavigate()
+  const { setSelectedJob, snapshot } = useApp()
+  const jobStatus = snapshot?.jobs.find(j => j.id === jobId)?.status ?? null
+  const failed = jobStatus === 'FAILED' || jobStatus === 'DEAD'
+
+  return (
+    <div className={`node-card ${failed ? 'node-card-off' : 'node-card-stale'}`}
+      style={{ borderColor: failed ? 'rgba(255,0,122,0.3)' : 'rgba(0,242,254,0.25)' }}>
+      <div className="node-card-header">
+        <div className="node-card-icon" style={{ color: failed ? '#ff007a' : '#00f2fe' }}>
+          {failed
+            ? <WifiOff size={20} strokeWidth={1.8} />
+            : <RefreshCw size={20} strokeWidth={1.8} className="spin" />
+          }
+        </div>
+        <div className="node-card-info">
+          <div className="node-card-host">{host}</div>
+          <div style={{ fontSize: 11, color: failed ? '#ff007a' : '#00f2fe' }}>
+            {failed ? 'Provisioning failed' : 'Provisioning…'}
+          </div>
+        </div>
+        <span className="node-status-chip" style={{
+          color: failed ? '#ff007a' : '#00f2fe',
+          background: failed ? 'rgba(255,0,122,0.08)' : 'rgba(0,242,254,0.08)',
+          border: `1px solid ${failed ? 'rgba(255,0,122,0.25)' : 'rgba(0,242,254,0.25)'}`,
+        }}>
+          {failed ? '✕ error' : '⟳ en progreso'}
+        </span>
+      </div>
+      <div className="node-card-divider" />
+      <div className="node-card-actions">
+        <button className="node-action-btn node-action-primary"
+          onClick={() => {
+            setSelectedJob({ queue: 'default', id: jobId })
+            navigate('/jobs')
+          }}>
+          Ver job →
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function NodesPage() {
-  const { nodes } = useApp()
+  const { nodes, pendingProvisions, addPendingProvision, removePendingProvision, setSelectedJob, snapshot } = useApp()
+  const navigate = useNavigate()
   const online  = nodes.filter(n => n.status === 'ready').length
   const offline = nodes.filter(n => n.status === 'uninstalled').length
   const [provisionOpen, setProvisionOpen] = useState(false)
+
+  // Remove pending card when node appears or job definitively failed
+  useEffect(() => {
+    pendingProvisions.forEach(p => {
+      const appeared = nodes.some(n => n.host === p.host)
+      const jobStatus = snapshot?.jobs.find(j => j.id === p.jobId)?.status
+      const done = appeared || jobStatus === 'FAILED' || jobStatus === 'DEAD'
+      if (done) removePendingProvision(p.jobId)
+    })
+  }, [nodes, snapshot])
+
+  function handleProvisioned(host: string, jobId: string) {
+    addPendingProvision({ host, jobId })
+    setProvisionOpen(false)
+    setSelectedJob({ queue: 'default', id: jobId })
+    navigate('/jobs')
+  }
 
   return (
     <div className="page">
@@ -551,7 +615,7 @@ export function NodesPage() {
       </div>
       <p className="page-desc">Remote machines provisioned with koupper — each node runs its own daemon and can execute scripts via SSH.</p>
 
-      {provisionOpen && <ProvisionModal onClose={() => setProvisionOpen(false)} />}
+      {provisionOpen && <ProvisionModal onClose={() => setProvisionOpen(false)} onProvisioned={handleProvisioned} />}
 
       {nodes.length === 0 ? (
         <div className="nodes-empty-page">
@@ -570,6 +634,10 @@ export function NodesPage() {
             {nodes.map(node => (
               <NodeCard key={node.host} node={node} onProvision={() => setProvisionOpen(true)} />
             ))}
+            {pendingProvisions
+              .filter(p => !nodes.some(n => n.host === p.host))
+              .map(p => <PendingNodeCard key={p.jobId} host={p.host} jobId={p.jobId} />)
+            }
 
             {/* Add node card */}
             <div className="node-card node-card-add" onClick={() => setProvisionOpen(true)}
