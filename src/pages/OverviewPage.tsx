@@ -1,7 +1,10 @@
-import { Activity, CheckCircle2, Clock, XCircle, Zap, Cpu, TrendingUp } from 'lucide-react'
+import { useState } from 'react'
+import { Activity, CheckCircle2, Clock, XCircle, Zap, Cpu, TrendingUp, ChevronRight, ChevronLeft } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import type { Job } from '../types/api'
+
+const PAGE_SIZE = 8
 
 function StatusCard({ icon: Icon, label, value, sub, color, onClick }: {
   icon: React.ElementType; label: string; value: string | number
@@ -44,55 +47,79 @@ function elapsedSince(hhmmss: string): string {
   }
 }
 
-function JobRow({ job }: { job: Job }) {
+function jobDateLabel(finishedAt?: string | null): string {
+  const src = finishedAt ?? new Date().toISOString()
+  try {
+    const d = new Date(src.replace(/(\.\d{3})\d+/, '$1'))
+    if (isNaN(d.getTime())) return ''
+    return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
+  } catch { return '' }
+}
+
+function JobRow({ job, onClick }: { job: Job; onClick: () => void }) {
   const colors: Record<string, string> = {
     PROCESSING: '#00f2fe', DONE: '#4ade80', FAILED: '#ff007a',
     PENDING: '#fbbf24', DEAD: '#475569',
   }
   const color = colors[job.status] ?? '#6e7681'
-  const resultSnippet = job.result ? String(job.result).slice(0, 60) : null
   const elapsed = elapsedSince(job.time)
+  const agentName = job.id.replace(/-\d+(-step\d+)?$/, '')
   return (
-    <div className="ov-job-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <span className="ov-job-dot" style={{ background: color }} />
-        <span className="ov-job-id">{job.id}</span>
-        <span className="ov-job-queue">{job.queue}</span>
-        <span className="ov-job-status" style={{ color }}>{job.status}</span>
-        <span className="ov-job-time" title={`Started at ${job.time}`}>
-          <span className="meta-label">started</span> {job.time}
+    <div className="ov-job-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4, cursor: 'pointer' }}
+      onClick={onClick}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <span className="ov-job-dot" style={{ background: color, flexShrink: 0 }} />
+        <span className="ov-job-id" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {agentName}
         </span>
+        <span className="ov-job-status" style={{ color, flexShrink: 0 }}>{job.status}</span>
+        <span style={{ fontSize: 10, color: 'var(--muted)', flexShrink: 0, fontFamily: 'var(--mono)' }}>
+          {jobDateLabel(job.finishedAt)}
+        </span>
+        <span className="ov-job-time" style={{ flexShrink: 0 }}>{job.time}</span>
         {job.status === 'PROCESSING' && elapsed && (
-          <span className="job-card-elapsed" title="Time running since job started">
-            <span className="meta-label">running</span> {elapsed}
-          </span>
+          <span className="job-card-elapsed" style={{ flexShrink: 0 }}>{elapsed}</span>
         )}
+        <ChevronRight size={12} style={{ color: 'var(--muted)', flexShrink: 0 }} />
       </div>
       {job.pipelineTotal && (
         <div className="job-card-pipeline" style={{ margin: '2px 20px 0' }}>
           <div className="job-pipeline-bar">
             <div className="job-pipeline-fill"
-              style={{ width: `${((job.pipelineStep ?? 0) / job.pipelineTotal) * 100}%`, background: color }} />
+              style={{ width: `${((job.pipelineStep ?? 0) + 1) / job.pipelineTotal * 100}%`, background: color }} />
           </div>
-          <span className="job-pipeline-label">{job.pipelineStep}/{job.pipelineTotal}</span>
+          <span className="job-pipeline-label">{(job.pipelineStep ?? 0) + 1}/{job.pipelineTotal}</span>
         </div>
-      )}
-      {resultSnippet && (
-        <div className="job-card-result" style={{ marginLeft: 20 }}>{resultSnippet}</div>
       )}
     </div>
   )
 }
 
 export function OverviewPage() {
-  const { snapshot, nodes } = useApp()
+  const { snapshot, nodes, setSelectedJob } = useApp()
   const navigate = useNavigate()
+  const [page, setPage] = useState(0)
   const metrics = snapshot?.metrics ?? { pending: 0, processing: 0, done: 0, failed: 0 }
   const obs = snapshot?.observability
-  const jobs = snapshot?.jobs ?? []
   const agents = snapshot?.agents ?? []
   const tokens = snapshot?.tokenMetrics
   const nodesOnline = nodes.filter(n => n.status === 'ready').length
+
+  const STATUS_ORDER: Record<string, number> = { PROCESSING: 0, PENDING: 1, FAILED: 2, DEAD: 2, DONE: 3 }
+  const jobs = [...(snapshot?.jobs ?? [])].sort((a, b) => {
+    const so = (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9)
+    if (so !== 0) return so
+    const ta = a.finishedAt ? new Date(a.finishedAt.replace(/(\.\d{3})\d+/, '$1')).getTime() : 0
+    const tb = b.finishedAt ? new Date(b.finishedAt.replace(/(\.\d{3})\d+/, '$1')).getTime() : 0
+    return tb - ta
+  })
+  const totalPages = Math.ceil(jobs.length / PAGE_SIZE)
+  const pageJobs = jobs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+
+  function goToJob(job: Job) {
+    setSelectedJob({ queue: job.queue, id: job.id })
+    navigate('/jobs')
+  }
 
   return (
     <div className="page">
@@ -176,10 +203,27 @@ export function OverviewPage() {
 
       {/* Live jobs */}
       <div className="ov-section">
-        <div className="section-title">Live Jobs</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+          <div className="section-title" style={{ marginBottom: 0 }}>Live Jobs</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            {totalPages > 1 && (
+              <>
+                <span style={{ fontSize: 11, color: 'var(--muted)' }}>{page + 1}/{totalPages}</span>
+                <button className="icon-btn" disabled={page === 0} onClick={() => setPage(p => p - 1)}><ChevronLeft size={13} /></button>
+                <button className="icon-btn" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}><ChevronRight size={13} /></button>
+              </>
+            )}
+            <button style={{ fontSize: 11, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
+              onClick={() => navigate('/jobs')}>
+              Ver todos <ChevronRight size={12} />
+            </button>
+          </div>
+        </div>
         {jobs.length === 0
           ? <div className="empty-state">No active jobs</div>
-          : <div className="ov-jobs">{jobs.map(j => <JobRow key={j.id} job={j} />)}</div>
+          : <div className="ov-jobs">
+              {pageJobs.map(j => <JobRow key={j.id} job={j} onClick={() => goToJob(j)} />)}
+            </div>
         }
       </div>
     </div>
