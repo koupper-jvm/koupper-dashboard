@@ -16,16 +16,15 @@ function scriptName(id: string) {
 function jobDateLabel(finishedAt?: string | null): string | null {
   if (!finishedAt) return null
   try {
-    const d = new Date(finishedAt)
+    // Truncate to milliseconds — JS can't parse nanosecond precision
+    const normalized = finishedAt.replace(/(\.\d{3})\d+/, '$1')
+    const d = new Date(normalized)
     if (isNaN(d.getTime())) return null
     const now = new Date()
     const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const jobMidnight   = new Date(d.getFullYear(), d.getMonth(), d.getDate())
     const diffDays = Math.round((todayMidnight.getTime() - jobMidnight.getTime()) / 86_400_000)
-    if (diffDays === 0) return null
-    if (diffDays === 1) return 'ayer'
-    if (diffDays < 7)  return `hace ${diffDays} días`
-    return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })
+    return d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: diffDays > 365 ? 'numeric' : undefined })
   } catch { return null }
 }
 
@@ -58,11 +57,9 @@ function JobCard({ job, selected, onClick }: { job: Job; selected: boolean; onCl
         <span className="job-card-queue" title="Queue">⬡ {job.queue}</span>
         <span className="job-card-time">
           <span className="meta-label">started</span> {job.time}
-          {jobDateLabel(job.finishedAt) && (
-            <span style={{ marginLeft: 5, color: '#fbbf24', fontSize: 10, fontWeight: 600 }}>
-              ({jobDateLabel(job.finishedAt)})
-            </span>
-          )}
+          <span style={{ marginLeft: 5, color: 'var(--muted)', fontSize: 10 }}>
+            {jobDateLabel(job.finishedAt) ?? new Date().toLocaleDateString('es-MX', { day: 'numeric', month: 'short' })}
+          </span>
         </span>
         {job.status === 'PROCESSING' && elapsedSince(job.time) && (
           <span className="job-card-elapsed">{elapsedSince(job.time)}</span>
