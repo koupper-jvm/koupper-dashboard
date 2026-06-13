@@ -238,14 +238,16 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 // The panel only needs the job ref — it finds status/result from context internally
-function JobDetailPanel({ jobRef, onRetry, onPurge }: {
+function JobDetailPanel({ jobRef, onRetry, onDelete }: {
   jobRef: { id: string; queue: string }
   onRetry: () => void
-  onPurge: () => void
+  onDelete: () => void
 }) {
   const navigate = useNavigate()
   const { snapshot, setSelectedJob } = useApp()
   const [detail, setDetail]         = useState<JobDetail | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting]     = useState(false)
   const [loadingDetail, setLoading] = useState(false)
 
   // Find full job data from snapshot (status, result, time)
@@ -291,6 +293,16 @@ function JobDetailPanel({ jobRef, onRetry, onPurge }: {
   }
   const isProvResult = !!(parsedResult && 'steps' in parsedResult && 'success' in parsedResult)
 
+  async function handleDelete() {
+    setDeleting(true)
+    await fetch('/api/jobs/delete', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: jobRef.id }),
+    }).catch(() => {})
+    setDeleting(false)
+    onDelete()
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
       {/* Header */}
@@ -308,9 +320,21 @@ function JobDetailPanel({ jobRef, onRetry, onPurge }: {
               )}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-            <button className="icon-btn" title="Reintentar jobs fallidos en esta cola" onClick={onRetry}><RotateCcw size={14} /></button>
-            <button className="icon-btn icon-btn-danger" title="Purgar jobs fallidos/muertos" onClick={onPurge}><Trash2 size={14} /></button>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
+            {confirmDelete ? (
+              <>
+                <span style={{ fontSize: 11, color: '#ff007a' }}>¿Borrar?</span>
+                <button className="icon-btn icon-btn-danger" title="Confirmar borrado" onClick={handleDelete} disabled={deleting}>
+                  {deleting ? '…' : <Trash2 size={14} />}
+                </button>
+                <button className="icon-btn" title="Cancelar" onClick={() => setConfirmDelete(false)}>✕</button>
+              </>
+            ) : (
+              <>
+                <button className="icon-btn" title="Reintentar jobs fallidos en esta cola" onClick={onRetry}><RotateCcw size={14} /></button>
+                <button className="icon-btn icon-btn-danger" title="Borrar este job" onClick={() => setConfirmDelete(true)}><Trash2 size={14} /></button>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -448,12 +472,7 @@ export function JobsPage() {
     }).catch(() => {})
   }
 
-  async function purgeJob() {
-    if (!selectedJob) return
-    await fetch('/api/jobs/purge', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jobId: selectedJob.id, queue: selectedJob.queue, bucket: 'failed' }),
-    }).catch(() => {})
+  function deleteJob() {
     setSelectedJob(null)
   }
 
@@ -494,7 +513,7 @@ export function JobsPage() {
       {/* Right: job detail — renders whenever selectedJob is set */}
       <div className="jobs-log-col">
         {selectedJob
-          ? <JobDetailPanel jobRef={selectedJob} onRetry={retryJob} onPurge={purgeJob} />
+          ? <JobDetailPanel jobRef={selectedJob} onRetry={retryJob} onDelete={deleteJob} />
           : (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 12, color: 'var(--muted)' }}>
               <FileText size={32} strokeWidth={1.4} style={{ color: 'var(--muted-2, #2a3a55)' }} />
