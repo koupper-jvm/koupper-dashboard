@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { RotateCcw, Trash2, FileText, CheckCircle2, XCircle, Clock, Hash, Layers, ChevronRight } from 'lucide-react'
+import { RotateCcw, Trash2, FileText, CheckCircle2, XCircle, Clock, Hash, Layers, ChevronRight, Search, X } from 'lucide-react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import type { Job, JobDetail, AgentSchema, AgentSchemaField } from '../types/api'
@@ -449,6 +449,7 @@ export function JobsPage() {
   const { snapshot, selectedJob, setSelectedJob } = useApp()
   const [searchParams, setSearchParams] = useSearchParams()
   const [filter, setFilter] = useState<string>(() => searchParams.get('filter') ?? 'all')
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     const param = searchParams.get('filter') ?? 'all'
@@ -462,7 +463,11 @@ export function JobsPage() {
     if (aAct !== bAct) return aAct ? -1 : 1
     return parseTs(b.finishedAt) - parseTs(a.finishedAt)
   })
-  const filtered = filter === 'all' ? jobs : jobs.filter(j => j.status === filter)
+  const lq = query.trim().toLowerCase()
+  const filtered = jobs.filter(j =>
+    (filter === 'all' || j.status === filter) &&
+    (!lq || j.id.toLowerCase().includes(lq) || j.queue.toLowerCase().includes(lq))
+  )
 
   async function retryJob() {
     if (!selectedJob) return
@@ -482,6 +487,11 @@ export function JobsPage() {
       <div className="jobs-list-col">
         <h2 className="col-title">Jobs</h2>
         <p className="col-desc">Cola de ejecución de todos los agentes.</p>
+        <div className="search-box col-search" style={{ marginBottom: 10 }}>
+          <Search size={14} />
+          <input placeholder="Buscar por nombre…" value={query} onChange={e => setQuery(e.target.value)} />
+          {query && <button onClick={() => setQuery('')}><X size={13} /></button>}
+        </div>
         <div className="jobs-filter-pills">
           {['all', 'PROCESSING', 'PENDING', 'DONE', 'FAILED'].map(s => (
             <button key={s}
