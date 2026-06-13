@@ -257,13 +257,13 @@ export function CalendarPage() {
       {schedules.length === 0 ? (
         <div className="nodes-empty-page">
           <Clock size={48} strokeWidth={1} style={{ color: '#2a3a55' }} />
-          <div className="empty-state-title">No schedules configured</div>
+          <div className="empty-state-title">No schedules found</div>
           <div className="empty-state-sub">
-            Define conditions in <code>heartbeat.md</code> to schedule recurring tasks.
+            Annotate an agent function with <code>@Scheduled</code>, <code>@Timer</code>, or <code>@Schedule</code> to register it here.
           </div>
           <div className="cal-demo-note">
             <Bot size={14} />
-            <span>Ask CORTEX: "schedule FileIndexerAgent to run every night at 2am"</span>
+            <span>Example: <code>@Scheduled(cron = "0 9 * * 1-5")</code> on your agent's entry point</span>
           </div>
         </div>
       ) : (
