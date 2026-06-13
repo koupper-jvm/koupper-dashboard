@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { Server, Wifi, WifiOff, Clock, Plus, Trash2, X, Play, FolderOpen, RefreshCw } from 'lucide-react'
+import { Server, Wifi, WifiOff, Clock, Plus, Trash2, X, Play, FolderOpen, RefreshCw, Pencil } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import type { NodeInfo } from '../hooks/useNodes'
 
@@ -411,6 +411,7 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
   const [reconnecting, setReconnecting] = useState(false)
   const [reconnected, setReconnected] = useState(false)
   const [showRunModal, setShowRunModal] = useState(false)
+  const [showEditModal, setShowEditModal] = useState(false)
 
   async function handleUninstall() {
     await fetch('/api/run-agent', {
@@ -523,14 +524,109 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
               <Play size={11} style={{ display: 'inline', marginRight: 4 }} />Run script
             </button>
           )}
+          <button className="node-action-btn" onClick={() => setShowEditModal(true)}>
+            <Pencil size={11} style={{ display: 'inline', marginRight: 4 }} />Edit
+          </button>
           <button className="node-action-btn node-action-danger" onClick={handleUninstall}>
             <Trash2 size={11} style={{ display: 'inline', marginRight: 4 }} />Uninstall
           </button>
         </div>
       )}
 
-      {showRunModal && <RunScriptModal node={node} onClose={() => setShowRunModal(false)} />}
+      {showRunModal  && <RunScriptModal node={node} onClose={() => setShowRunModal(false)} />}
+      {showEditModal && <EditNodeModal  node={node} onClose={() => setShowEditModal(false)} onSaved={refreshNodes} />}
     </div>
+  )
+}
+
+function EditNodeModal({ node, onClose, onSaved }: {
+  node: NodeInfo; onClose: () => void; onSaved: () => void
+}) {
+  const [form, setForm] = useState({
+    role:          node.role ?? 'indexer',
+    workspacePath: node.workspacePath ?? '',
+    sshUser:       node.sshUser ?? '',
+    sshKeyPath:    node.sshKeyPath ?? '',
+    llmUrl:        node.llmUrl ?? '',
+    llmModel:      node.llmModel ?? '',
+  })
+  const [saving, setSaving] = useState(false)
+  const [saved,  setSaved]  = useState(false)
+
+  function set(k: keyof typeof form, v: string) { setForm(f => ({ ...f, [k]: v })) }
+
+  async function handleSave(e: React.FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    const body: Record<string, string> = {}
+    Object.entries(form).forEach(([k, v]) => { if (v.trim()) body[k] = v.trim() })
+    body.role = form.role
+    await fetch(`/api/nodes/update/${encodeURIComponent(node.host)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).catch(() => {})
+    setSaving(false)
+    setSaved(true)
+    onSaved()
+    setTimeout(onClose, 800)
+  }
+
+  return createPortal(
+    <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="modal-box">
+        <div className="modal-header">
+          <span className="modal-title">Editar nodo — <code style={{ fontFamily: 'var(--mono)', fontSize: 12, color: 'var(--accent)' }}>{node.host}</code></span>
+          <button className="icon-btn" onClick={onClose}><X size={16} /></button>
+        </div>
+        <form onSubmit={handleSave}>
+          <div className="modal-body">
+            <div className="modal-field">
+              <label className="modal-label">Rol</label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {ROLES.map(r => (
+                  <button key={r.value} type="button"
+                    className={`run-modal-tab ${form.role === r.value ? 'active' : ''}`}
+                    onClick={() => set('role', r.value)}>
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="modal-field">
+              <label className="modal-label">Workspace</label>
+              <input className="modal-input" value={form.workspacePath} onChange={e => set('workspacePath', e.target.value)} placeholder="/home/pi/files" />
+            </div>
+            <div className="modal-row">
+              <div className="modal-field">
+                <label className="modal-label">Usuario SSH</label>
+                <input className="modal-input" value={form.sshUser} onChange={e => set('sshUser', e.target.value)} placeholder="pi" />
+              </div>
+              <div className="modal-field">
+                <label className="modal-label">Clave SSH</label>
+                <input className="modal-input" value={form.sshKeyPath} onChange={e => set('sshKeyPath', e.target.value)} placeholder="~/.ssh/id_rsa" />
+              </div>
+            </div>
+            <div className="modal-row">
+              <div className="modal-field">
+                <label className="modal-label">LLM URL</label>
+                <input className="modal-input" value={form.llmUrl} onChange={e => set('llmUrl', e.target.value)} placeholder="http://192.168.1.x:1234" />
+              </div>
+              <div className="modal-field">
+                <label className="modal-label">Modelo LLM</label>
+                <input className="modal-input" value={form.llmModel} onChange={e => set('llmModel', e.target.value)} placeholder="qwen/qwen3-5-9b" />
+              </div>
+            </div>
+          </div>
+          <div className="modal-footer">
+            <button type="button" className="modal-cancel" onClick={onClose}>Cancelar</button>
+            <button type="submit" className="modal-submit" disabled={saving}>
+              {saved ? '✓ Guardado' : saving ? 'Guardando…' : 'Guardar'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body
   )
 }
 

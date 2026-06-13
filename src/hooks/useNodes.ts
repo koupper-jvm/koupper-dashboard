@@ -9,6 +9,8 @@ export interface NodeInfo {
   sshUser?: string
   sshKeyPath?: string
   workspacePath?: string
+  llmUrl?: string
+  llmModel?: string
 }
 
 export function useNodes(refreshTick?: number) {
