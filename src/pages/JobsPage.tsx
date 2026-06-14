@@ -17,7 +17,7 @@ function isFailedResult(result: string | null | undefined): boolean {
 
 function resolveStatus(status: string, result?: string | null): { label: string; color: string } {
   if (status === 'DONE' && isFailedResult(result))
-    return { label: 'DONE ✕', color: '#ff007a' }
+    return { label: 'FAILED', color: '#ff007a' }
   return { label: status, color: STATUS_COLOR[status] ?? '#6e7681' }
 }
 
@@ -59,7 +59,7 @@ function elapsedSince(hhmmss: string): string {
 function JobCard({ job, selected, onClick }: { job: Job; selected: boolean; onClick: () => void }) {
   const { label, color } = resolveStatus(job.status, job.result)
   return (
-    <div className={`job-card ${selected ? 'job-card-selected' : ''}`} onClick={onClick}>
+    <div data-jobid={job.id} className={`job-card ${selected ? 'job-card-selected' : ''}`} onClick={onClick}>
       <div className="job-card-top">
         <span className="job-card-dot" style={{ background: color }} />
         <span className="job-card-id">{scriptName(job.id)}</span>
@@ -469,6 +469,13 @@ export function JobsPage() {
     const param = searchParams.get('filter') ?? 'all'
     setFilter(param)
   }, [searchParams])
+
+  // Scroll selected job card into view when selectedJob changes (e.g. navigated from logs)
+  useEffect(() => {
+    if (!selectedJob) return
+    const el = document.querySelector<HTMLElement>(`[data-jobid="${selectedJob.id}"]`)
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [selectedJob?.id])
 
   const parseTs = (iso?: string | null) => iso ? new Date(iso.replace(/(\.\d{3})\d+/, '$1')).getTime() : 0
   const isActive = (s: string) => s === 'PROCESSING' || s === 'PENDING'

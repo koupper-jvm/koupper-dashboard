@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { Search, FileText, MousePointerClick, ChevronRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
@@ -60,6 +60,13 @@ export function LogsPage() {
   const [filter, setFilter] = useState('')
   const log = useLogStream(selectedJob)
 
+  // Scroll selected log row into view when selectedJob changes (e.g. navigated from jobs)
+  useEffect(() => {
+    if (!selectedJob) return
+    const el = document.querySelector<HTMLElement>(`[data-logjobid="${selectedJob.id}"]`)
+    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [selectedJob?.id])
+
   const jobs = useMemo(() => {
     const all = snapshot?.jobs ?? []
     return [...all].sort((a, b) => {
@@ -88,6 +95,7 @@ export function LogsPage() {
             ? <div className="empty-state"><FileText size={20} /> Sin jobs</div>
             : filtered.map(j => (
                 <div key={j.id}
+                  data-logjobid={j.id}
                   className={`log-job-row ${selectedJob?.id === j.id ? 'log-job-selected' : ''}`}
                   onClick={() => setSelectedJob({ queue: j.queue, id: j.id })}
                 >
@@ -122,7 +130,7 @@ export function LogsPage() {
           {selectedJob && (
             <button
               style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', padding: 0 }}
-              onClick={() => navigate('/jobs')}
+              onClick={() => navigate('/jobs', { replace: false })}
             >
               Ver job <ChevronRight size={12} />
             </button>
