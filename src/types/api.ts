@@ -86,12 +86,17 @@ export interface Agent {
 export interface Schedule {
   id: string
   agent: string
-  type: 'cron' | 'rate' | 'once'
+  type: 'cron' | 'rate' | 'once' | 'trigger'
   cron?: string
   rateMs?: number
   runAt?: string
   input?: string
   enabled?: boolean
+  trigger?: 'queue_empty' | 'job_failed' | 'file_created' | 'agent_down'
+  queue?: string
+  path?: string
+  watchedAgent?: string
+  cooldown?: number
 }
 
 export interface SwarmMetrics {

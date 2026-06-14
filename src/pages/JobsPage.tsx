@@ -9,6 +9,18 @@ const STATUS_COLOR: Record<string, string> = {
   PENDING: '#fbbf24', DEAD: '#475569',
 }
 
+function isFailedResult(result: string | null | undefined): boolean {
+  if (!result) return false
+  try { return JSON.parse(result)?.success === false } catch {}
+  return result.includes('success=false')
+}
+
+function resolveStatus(status: string, result?: string | null): { label: string; color: string } {
+  if (status === 'DONE' && isFailedResult(result))
+    return { label: 'DONE ✕', color: '#ff007a' }
+  return { label: status, color: STATUS_COLOR[status] ?? '#6e7681' }
+}
+
 function scriptName(id: string) {
   return id.replace(/-\d+$/, '')
 }
@@ -45,13 +57,13 @@ function elapsedSince(hhmmss: string): string {
 }
 
 function JobCard({ job, selected, onClick }: { job: Job; selected: boolean; onClick: () => void }) {
-  const color = STATUS_COLOR[job.status] ?? '#6e7681'
+  const { label, color } = resolveStatus(job.status, job.result)
   return (
     <div className={`job-card ${selected ? 'job-card-selected' : ''}`} onClick={onClick}>
       <div className="job-card-top">
         <span className="job-card-dot" style={{ background: color }} />
         <span className="job-card-id">{scriptName(job.id)}</span>
-        <span className="job-card-status" style={{ color }}>{job.status}</span>
+        <span className="job-card-status" style={{ color }}>{label}</span>
       </div>
       <div className="job-card-meta">
         <span className="job-card-queue" title="Queue">⬡ {job.queue}</span>
@@ -265,8 +277,10 @@ function JobDetailPanel({ jobRef, onRetry, onDelete }: {
       .finally(() => setLoading(false))
   }, [jobRef.id, jobRef.queue])
 
-  const status = job?.status ?? 'UNKNOWN'
-  const color  = STATUS_COLOR[status] ?? '#6e7681'
+  const status = job?.status ?? (detail as Record<string,unknown> | null)?.status as string ?? 'UNKNOWN'
+  const detailResult = (detail as Record<string,unknown> | null)?.result
+  const resultForStatus = job?.result ?? (typeof detailResult === 'string' ? detailResult : null)
+  const { label: statusLabel, color } = resolveStatus(status, resultForStatus)
   const name   = detail?.fileName ?? scriptName(jobRef.id)
 
   // Input: explicit input object (parsed if it came back as a JSON string), or env vars
@@ -313,7 +327,7 @@ function JobDetailPanel({ jobRef, onRetry, onDelete }: {
               {name}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color }}>● {status}</span>
+              <span style={{ fontSize: 11, fontWeight: 700, color }}>● {statusLabel}</span>
               <span style={{ fontSize: 11, color: 'var(--muted)' }}>⬡ {jobRef.queue}</span>
               {status === 'PROCESSING' && job?.time && elapsedSince(job.time) && (
                 <span style={{ fontSize: 11, color: '#00f2fe' }}>{elapsedSince(job.time)}</span>

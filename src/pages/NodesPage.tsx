@@ -60,6 +60,7 @@ interface ProvisionFormData {
   llmUrl: string
   llmModel: string
   centralUrl: string
+  force: boolean
 }
 
 function ProvisionModal({ onClose, onProvisioned }: {
@@ -77,13 +78,27 @@ function ProvisionModal({ onClose, onProvisioned }: {
     llmUrl: 'http://192.168.56.1:1234',
     llmModel: 'qwen/qwen3-5-9b',
     centralUrl: '',
+    force: false,
   })
   const [submitting, setSubmitting] = useState(false)
   const [dupError, setDupError] = useState<string | null>(null)
+  const [hostError, setHostError] = useState<string | null>(null)
 
-  function set(field: keyof ProvisionFormData, value: string) {
+  function set(field: keyof ProvisionFormData, value: string | boolean) {
     setForm(f => ({ ...f, [field]: value }))
-    if (field === 'host') setDupError(null)
+    if (field === 'host') { setDupError(null); setHostError(null) }
+  }
+
+  function validateHostFormat(host: string): string | null {
+    if (!host.trim()) return 'Host requerido'
+    const ipv4 = /^(\d{1,3}\.){3}\d{1,3}$/
+    const hostname = /^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)*$/
+    if (!ipv4.test(host) && !hostname.test(host)) return 'Formato inválido (usa IP o hostname válido)'
+    if (ipv4.test(host)) {
+      const parts = host.split('.').map(Number)
+      if (parts.some(p => p > 255)) return 'IP inválida (octeto > 255)'
+    }
+    return null
   }
 
   const selectedRole = ROLES.find(r => r.value === form.role) ?? ROLES[0]
@@ -91,7 +106,9 @@ function ProvisionModal({ onClose, onProvisioned }: {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     const host = form.host.trim()
-    if (!host) return
+
+    const fmtErr = validateHostFormat(host)
+    if (fmtErr) { setHostError(fmtErr); return }
 
     const existing = nodes.find(n => n.host === host)
     if (existing) {
@@ -118,6 +135,7 @@ function ProvisionModal({ onClose, onProvisioned }: {
             llmUrl: form.llmUrl,
             llmModel: form.llmModel,
             centralUrl: form.centralUrl || 'http://192.168.1.19:18083',
+            force: form.force,
           },
         }),
       })
@@ -141,11 +159,16 @@ function ProvisionModal({ onClose, onProvisioned }: {
           <div className="modal-body">
             <div className="modal-field">
               <label className="modal-label">Host (IP o hostname) *</label>
-              <input className="modal-input" value={form.host} onChange={e => set('host', e.target.value)}
+              <input className="modal-input" value={form.host}
+                onChange={e => set('host', e.target.value)}
+                onBlur={e => { const err = validateHostFormat(e.target.value.trim()); setHostError(err) }}
                 placeholder="192.168.1.100" required
-                style={dupError ? { borderColor: '#ff007a' } : undefined} />
+                style={(dupError || hostError) ? { borderColor: '#ff007a' } : undefined} />
               {dupError && (
                 <span style={{ fontSize: 11, color: '#ff007a', marginTop: 4, display: 'block' }}>{dupError}</span>
+              )}
+              {hostError && !dupError && (
+                <span style={{ fontSize: 11, color: '#ff007a', marginTop: 4, display: 'block' }}>{hostError}</span>
               )}
             </div>
             <div className="modal-row">
@@ -213,10 +236,17 @@ function ProvisionModal({ onClose, onProvisioned }: {
               <input className="modal-input" value={form.centralUrl} onChange={e => set('centralUrl', e.target.value)}
                 placeholder="http://192.168.1.19:18083" />
             </div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, cursor: 'pointer', userSelect: 'none' }}>
+              <input type="checkbox" checked={form.force} onChange={e => set('force', e.target.checked)}
+                style={{ accentColor: 'var(--accent)', width: 14, height: 14 }} />
+              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                Forzar reinstalación <span style={{ color: 'var(--danger, #f87171)' }}>(sobreescribe JARs aunque ya estén instalados)</span>
+              </span>
+            </label>
           </div>
           <div className="modal-footer">
             <button type="button" className="modal-cancel" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="modal-submit" disabled={submitting || !form.host.trim() || !!dupError}>
+            <button type="submit" className="modal-submit" disabled={submitting || !form.host.trim() || !!dupError || !!hostError}>
               {submitting ? 'Iniciando…' : 'Provision'}
             </button>
           </div>
@@ -409,9 +439,26 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
   const isOff   = node.status === 'uninstalled'
   const isStale = effective === 'stale'
   const [reconnecting, setReconnecting] = useState(false)
-  const [reconnected, setReconnected] = useState(false)
+  const [reconnectPending, setReconnectPending] = useState(false)
   const [showRunModal, setShowRunModal] = useState(false)
+
+  useEffect(() => {
+    if (reconnectPending && isReady) setReconnectPending(false)
+  }, [isReady, reconnectPending])
+
+  useEffect(() => {
+    if (!reconnectPending) return
+    const t = setTimeout(() => setReconnectPending(false), 120_000)
+    return () => clearTimeout(t)
+  }, [reconnectPending])
   const [showEditModal, setShowEditModal] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  async function handleDelete() {
+    await fetch(`/api/nodes/delete/${encodeURIComponent(node.host)}`).catch(() => {})
+    setConfirmDelete(false)
+    refreshNodes()
+  }
 
   async function handleUninstall() {
     await fetch('/api/run-agent', {
@@ -435,18 +482,16 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
       const res = await fetch(`/api/nodes/touch/${encodeURIComponent(node.host)}`)
       const data = await res.json()
       if (data.ok) {
-        setReconnected(true)
-        refreshNodes()
-        setTimeout(() => setReconnected(false), 8000)
+        setReconnectPending(true)
       }
     } catch {}
     setReconnecting(false)
   }
 
-  const cardClass = (isReady || reconnected) ? 'node-card-ready' : isStale ? 'node-card-stale' : 'node-card-off'
-  const chipClass = (isReady || reconnected) ? 'chip-green' : isStale ? 'chip-amber' : 'chip-gray'
-  const chipLabel = (isReady || reconnected) ? '● online'   : isStale ? '◌ stale'   : '○ offline'
-  const iconColor = (isReady || reconnected) ? '#4ade80' : isStale ? '#fbbf24' : '#475569'
+  const cardClass = isReady ? 'node-card-ready' : isStale ? 'node-card-stale' : 'node-card-off'
+  const chipClass = isReady ? 'chip-green' : isStale ? 'chip-amber' : 'chip-gray'
+  const chipLabel = isReady ? '● online' : reconnectPending ? '⟳ esperando heartbeat' : isStale ? '◌ stale' : '○ offline'
+  const iconColor = isReady ? '#4ade80' : isStale ? '#fbbf24' : '#475569'
 
   return (
     <div className={`node-card ${cardClass}`}>
@@ -510,25 +555,49 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
         </>
       )}
 
-      {!isOff && (
+      {confirmDelete ? (
+        <div className="node-card-actions" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+          <span style={{ fontSize: 12, color: 'var(--danger, #f87171)', textAlign: 'center' }}>
+            ¿Eliminar <strong>{node.host}</strong> del registro?
+          </span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button className="node-action-btn" style={{ flex: 1 }} onClick={() => setConfirmDelete(false)}>Cancelar</button>
+            <button className="node-action-btn node-action-danger" style={{ flex: 1 }} onClick={handleDelete}>Confirmar</button>
+          </div>
+        </div>
+      ) : (
         <div className="node-card-actions">
-          {isStale && !reconnected && (
+          {!isOff && isStale && !reconnectPending && (
             <button className="node-action-btn node-action-primary" onClick={handleReconnect}
               disabled={reconnecting}>
               <Wifi size={11} style={{ display: 'inline', marginRight: 4 }} />
-              {reconnecting ? 'Connecting…' : 'Reconnect'}
+              {reconnecting ? 'Enviando…' : 'Reconnect'}
             </button>
           )}
-          {(isReady || reconnected) && node.agents.length > 0 && (
+          {!isOff && reconnectPending && (
+            <span style={{ fontSize: 11, color: '#fbbf24' }}>⟳ Esperando heartbeat del nodo…</span>
+          )}
+          {!isOff && isReady && node.agents.length > 0 && (
             <button className="node-action-btn" onClick={() => setShowRunModal(true)}>
               <Play size={11} style={{ display: 'inline', marginRight: 4 }} />Run script
             </button>
           )}
-          <button className="node-action-btn" onClick={() => setShowEditModal(true)}>
-            <Pencil size={11} style={{ display: 'inline', marginRight: 4 }} />Edit
-          </button>
-          <button className="node-action-btn node-action-danger" onClick={handleUninstall}>
-            <Trash2 size={11} style={{ display: 'inline', marginRight: 4 }} />Uninstall
+          {!isOff && (
+            <button className="node-action-btn" onClick={() => setShowEditModal(true)}>
+              <Pencil size={11} style={{ display: 'inline', marginRight: 4 }} />Edit
+            </button>
+          )}
+          {!isOff && (
+            <button className="node-action-btn node-action-danger" onClick={handleUninstall}>
+              <Trash2 size={11} style={{ display: 'inline', marginRight: 4 }} />Uninstall
+            </button>
+          )}
+          <button
+            className="node-action-btn"
+            style={{ marginLeft: isOff ? 0 : 'auto' }}
+            onClick={() => setConfirmDelete(true)}
+          >
+            Eliminar
           </button>
         </div>
       )}
@@ -630,15 +699,18 @@ function EditNodeModal({ node, onClose, onSaved }: {
   )
 }
 
-function PendingNodeCard({ host, jobId }: { host: string; jobId: string }) {
+function PendingNodeCard({ host, jobId, onDismiss }: { host: string; jobId: string; onDismiss: () => void }) {
   const navigate = useNavigate()
   const { setSelectedJob, snapshot } = useApp()
-  const jobStatus = snapshot?.jobs.find(j => j.id === jobId)?.status ?? null
-  const failed = jobStatus === 'FAILED' || jobStatus === 'DEAD'
+  const job = snapshot?.jobs.find(j => j.id === jobId) ?? null
+  const jobStatus = job?.status ?? null
+  const resultSuccess = job?.result ? (() => { try { const r = JSON.parse(job.result); return r?.success !== false } catch { return true } })() : true
+  const failed = jobStatus === 'FAILED' || jobStatus === 'DEAD' || (jobStatus === 'DONE' && !resultSuccess)
+  const errorMsg = (!resultSuccess && job?.result) ? (() => { try { return JSON.parse(job.result)?.error ?? '' } catch { return '' } })() : ''
 
   return (
-    <div className={`node-card ${failed ? 'node-card-off' : 'node-card-stale'}`}
-      style={{ borderColor: failed ? 'rgba(255,0,122,0.3)' : 'rgba(0,242,254,0.25)' }}>
+    <div className="node-card"
+      style={{ borderColor: failed ? 'rgba(255,0,122,0.5)' : 'rgba(0,242,254,0.35)' }}>
       <div className="node-card-header">
         <div className="node-card-icon" style={{ color: failed ? '#ff007a' : '#00f2fe' }}>
           {failed
@@ -649,16 +721,21 @@ function PendingNodeCard({ host, jobId }: { host: string; jobId: string }) {
         <div className="node-card-info">
           <div className="node-card-host">{host}</div>
           <div style={{ fontSize: 11, color: failed ? '#ff007a' : '#00f2fe' }}>
-            {failed ? 'Provisioning failed' : 'Provisioning…'}
+            {failed ? (errorMsg || 'Provisioning failed') : 'Provisioning…'}
           </div>
         </div>
-        <span className="node-status-chip" style={{
-          color: failed ? '#ff007a' : '#00f2fe',
-          background: failed ? 'rgba(255,0,122,0.08)' : 'rgba(0,242,254,0.08)',
-          border: `1px solid ${failed ? 'rgba(255,0,122,0.25)' : 'rgba(0,242,254,0.25)'}`,
-        }}>
-          {failed ? '✕ error' : '⟳ en progreso'}
-        </span>
+        <button
+          onClick={onDismiss}
+          title="Descartar"
+          style={{
+            background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px',
+            color: failed ? 'rgba(255,0,122,0.6)' : 'rgba(0,242,254,0.5)',
+            fontSize: 16, lineHeight: 1, borderRadius: 4,
+            transition: 'color 0.15s',
+          }}
+          onMouseEnter={e => (e.currentTarget.style.color = failed ? '#ff007a' : '#00f2fe')}
+          onMouseLeave={e => (e.currentTarget.style.color = failed ? 'rgba(255,0,122,0.6)' : 'rgba(0,242,254,0.5)')}
+        >✕</button>
       </div>
       <div className="node-card-divider" />
       <div className="node-card-actions">
@@ -675,8 +752,7 @@ function PendingNodeCard({ host, jobId }: { host: string; jobId: string }) {
 }
 
 export function NodesPage() {
-  const { nodes, pendingProvisions, addPendingProvision, removePendingProvision, setSelectedJob, snapshot } = useApp()
-  const navigate = useNavigate()
+  const { nodes, pendingProvisions, addPendingProvision, removePendingProvision, snapshot } = useApp()
   const online  = nodes.filter(n => n.status === 'ready').length
   const offline = nodes.filter(n => n.status === 'uninstalled').length
   const [provisionOpen, setProvisionOpen] = useState(false)
@@ -685,17 +761,13 @@ export function NodesPage() {
   useEffect(() => {
     pendingProvisions.forEach(p => {
       const appeared = nodes.some(n => n.host === p.host)
-      const jobStatus = snapshot?.jobs.find(j => j.id === p.jobId)?.status
-      const done = appeared || jobStatus === 'FAILED' || jobStatus === 'DEAD'
-      if (done) removePendingProvision(p.jobId)
+      if (appeared) removePendingProvision(p.jobId)
     })
   }, [nodes, snapshot])
 
   function handleProvisioned(host: string, jobId: string) {
     addPendingProvision({ host, jobId })
     setProvisionOpen(false)
-    setSelectedJob({ queue: 'default', id: jobId })
-    navigate('/jobs')
   }
 
   return (
@@ -713,7 +785,7 @@ export function NodesPage() {
 
       {provisionOpen && <ProvisionModal onClose={() => setProvisionOpen(false)} onProvisioned={handleProvisioned} />}
 
-      {nodes.length === 0 ? (
+      {nodes.length === 0 && pendingProvisions.length === 0 ? (
         <div className="nodes-empty-page">
           <Server size={48} strokeWidth={1} style={{ color: '#2a3a55' }} />
           <div className="empty-state-title">No edge nodes registered</div>
@@ -732,7 +804,7 @@ export function NodesPage() {
             ))}
             {pendingProvisions
               .filter(p => !nodes.some(n => n.host === p.host))
-              .map(p => <PendingNodeCard key={p.jobId} host={p.host} jobId={p.jobId} />)
+              .map(p => <PendingNodeCard key={p.jobId} host={p.host} jobId={p.jobId} onDismiss={() => removePendingProvision(p.jobId)} />)
             }
 
             {/* Add node card */}

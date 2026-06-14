@@ -51,7 +51,9 @@ export function AppProvider({ snapshot, nodes, refreshNodes, children }: {
   const [voiceMuted, setVoiceMuted] = useState(
     () => localStorage.getItem(VOICE_MUTED_KEY) === 'true'
   )
-  const [pendingProvisions, setPendingProvisions] = useState<PendingProvision[]>([])
+  const [pendingProvisions, setPendingProvisions] = useState<PendingProvision[]>(() => {
+    try { return JSON.parse(localStorage.getItem('cortex-pending-provisions') ?? '[]') } catch { return [] }
+  })
 
   function toggleMute() {
     setVoiceMuted(prev => {
@@ -62,11 +64,19 @@ export function AppProvider({ snapshot, nodes, refreshNodes, children }: {
   }
 
   function addPendingProvision(p: PendingProvision) {
-    setPendingProvisions(prev => [...prev.filter(x => x.host !== p.host), p])
+    setPendingProvisions(prev => {
+      const next = [...prev.filter(x => x.host !== p.host), p]
+      localStorage.setItem('cortex-pending-provisions', JSON.stringify(next))
+      return next
+    })
   }
 
   function removePendingProvision(jobId: string) {
-    setPendingProvisions(prev => prev.filter(x => x.jobId !== jobId))
+    setPendingProvisions(prev => {
+      const next = prev.filter(x => x.jobId !== jobId)
+      localStorage.setItem('cortex-pending-provisions', JSON.stringify(next))
+      return next
+    })
   }
 
   return (
