@@ -53,7 +53,28 @@ export function SetupPage() {
       .catch(() => setAlreadyConfigured(false))
     fetch('/api/providers')
       .then(r => r.json())
-      .then((d: any) => setCurrentProviders(d.providers ?? []))
+      .then((d: any) => {
+        const providers: LLMProvider[] = d.providers ?? []
+        setCurrentProviders(providers)
+
+        // Pre-populate form from existing config
+        const nonGroq = providers.filter(p => p.name !== 'GROQ')
+        if (nonGroq.length > 0) {
+          const p = nonGroq[0]
+          setPrimary({ ...p })
+          // Detect matching preset
+          const idx = p.url?.includes('localhost:11434') ? 1
+            : p.name === 'OPENAI' || p.url?.includes('openai.com') ? 2
+            : p.url ? 0
+            : 3
+          setPresetIdx(idx)
+        }
+        const groq = providers.find(p => p.name === 'GROQ')
+        if (groq) {
+          setGroqEnabled(!!groq.enabled)
+          setGroqKey(groq.apiKey ?? '')
+        }
+      })
       .catch(() => {})
   }, [])
 
@@ -68,7 +89,7 @@ export function SetupPage() {
 
   const [telegramToken, setTelegramToken] = useState('')
   const [telegramChatId, setTelegramChatId] = useState('')
-  const [telegramSkip, setTelegramSkip] = useState(false)
+  const [telegramSkip, setTelegramSkip] = useState(true)
 
   function applyPreset(idx: number) {
     const p = PRESETS[idx]
@@ -337,10 +358,17 @@ export function SetupPage() {
               Optional. CORTEX sends you job results and alerts via Telegram.
             </p>
 
+            {hasTelegram && telegramSkip && (
+              <div className="setup-config-row" style={{ marginBottom: 12 }}>
+                <span className="setup-config-badge on" style={{ marginLeft: 0 }}>configured</span>
+                <span style={{ fontSize: 12, color: 'var(--muted)', marginLeft: 8 }}>Mantener configuración existente</span>
+              </div>
+            )}
+
             <label className="setup-checkbox setup-checkbox-big">
-              <input type="checkbox" checked={telegramSkip}
-                onChange={e => setTelegramSkip(e.target.checked)} />
-              Skip for now
+              <input type="checkbox" checked={!telegramSkip}
+                onChange={e => setTelegramSkip(!e.target.checked)} />
+              {hasTelegram ? 'Cambiar configuración de Telegram' : 'Configurar Telegram'}
             </label>
 
             {!telegramSkip && (
