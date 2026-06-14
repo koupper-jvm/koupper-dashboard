@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { Activity, CheckCircle2, Clock, XCircle, Zap, Cpu, TrendingUp, ChevronRight, ChevronLeft } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
@@ -107,13 +107,18 @@ export function OverviewPage() {
 
   const parseTs = (iso?: string | null) => iso ? new Date(iso.replace(/(\.\d{3})\d+/, '$1')).getTime() : 0
   const isActive = (s: string) => s === 'PROCESSING' || s === 'PENDING'
-  const jobs = [...(snapshot?.jobs ?? [])].sort((a, b) => {
+
+  const rawJobs = snapshot?.jobs ?? []
+  const jobs = useMemo(() => [...rawJobs].sort((a, b) => {
     const aAct = isActive(a.status), bAct = isActive(b.status)
     if (aAct !== bAct) return aAct ? -1 : 1
     return parseTs(b.finishedAt) - parseTs(a.finishedAt)
-  })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [rawJobs])
+
   const totalPages = Math.ceil(jobs.length / PAGE_SIZE)
-  const pageJobs = jobs.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+  const safePage   = Math.min(page, Math.max(0, totalPages - 1))
+  const pageJobs   = jobs.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
 
   function goToJob(job: Job) {
     setSelectedJob({ queue: job.queue, id: job.id })
@@ -207,9 +212,9 @@ export function OverviewPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {totalPages > 1 && (
               <>
-                <span style={{ fontSize: 11, color: 'var(--muted)' }}>{page + 1}/{totalPages}</span>
-                <button className="icon-btn" disabled={page === 0} onClick={() => setPage(p => p - 1)}><ChevronLeft size={13} /></button>
-                <button className="icon-btn" disabled={page >= totalPages - 1} onClick={() => setPage(p => p + 1)}><ChevronRight size={13} /></button>
+                <span style={{ fontSize: 11, color: 'var(--muted)' }}>{safePage + 1}/{totalPages}</span>
+                <button className="icon-btn" disabled={safePage === 0} onClick={() => setPage(p => Math.max(0, p - 1))}><ChevronLeft size={13} /></button>
+                <button className="icon-btn" disabled={safePage >= totalPages - 1} onClick={() => setPage(p => p + 1)}><ChevronRight size={13} /></button>
               </>
             )}
             <button style={{ fontSize: 11, color: 'var(--accent)', background: 'none', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3 }}
