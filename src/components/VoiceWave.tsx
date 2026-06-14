@@ -71,6 +71,7 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
       if (!res.ok) return
       const { url, error } = await res.json()
       if (error || !url) return
+      if (abortRef.current?.signal.aborted) return
 
       const audio = new Audio(url)
       audio.crossOrigin = 'anonymous'

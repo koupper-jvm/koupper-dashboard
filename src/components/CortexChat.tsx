@@ -103,6 +103,8 @@ function cleanLogLines(lines: string[]): string {
 
 export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
   const { voiceMuted, toggleMute: ctxToggleMute } = useApp()
+  const voiceMutedRef = useRef(voiceMuted)
+  useEffect(() => { voiceMutedRef.current = voiceMuted }, [voiceMuted])
   const [{ messages: _initMsgs, sessionId: _initId }] = useState(getInitialSession)
   const [messages, setMessages] = useState<Message[]>(_initMsgs)
   const [input, setInput]       = useState('')
@@ -149,7 +151,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
   }
 
   function speak(text: string) {
-    if (!voiceMuted && onSpeak) onSpeak(text)
+    if (!voiceMutedRef.current && onSpeak) onSpeak(text)
   }
 
   function scrollDown() {
@@ -251,8 +253,22 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
         const rawLen = data.lines.length
         if (rawLen <= linesBeforeSend) return
 
-        const response = cleanLogLines((data.lines as string[]).slice(linesBeforeSend))
+        const newLines = (data.lines as string[]).slice(linesBeforeSend)
+        const response = cleanLogLines(newLines)
 
+        // ━━━ divider marks end-of-response — show immediately
+        if (response && newLines.some(l => l.includes('━━━'))) {
+          cancelPoll()
+          localStorage.removeItem(PENDING_KEY)
+          setThinking(false)
+          setMessages(prev => [...prev, { role: 'cortex', text: response }])
+          scrollDown()
+          const voiceText = stripMd(response).slice(0, 1200)
+          if (voiceText) speak(voiceText)
+          return
+        }
+
+        // Fallback: stability detection
         if (response && response === lastSnap) {
           if (rawLen === lastRawLen) {
             if (++stableCount >= 3) {
