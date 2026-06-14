@@ -20,9 +20,25 @@ function stripMd(text: string): string {
     .trim()
 }
 
+interface MessageMeta {
+  provider: string
+  model: string
+  tokensIn: number
+  tokensOut: number
+  elapsedMs: number
+}
+
 interface Message {
   role: 'user' | 'cortex'
   text: string
+  meta?: MessageMeta
+}
+
+interface ChatProvider {
+  name: string   // lowercase, matches providerName in CortexAgent
+  label: string  // display name
+  model: string
+  enabled: boolean
 }
 
 const IDLE_RESET_MS = 8 * 60 * 60 * 1000 // 8 hours
@@ -75,6 +91,25 @@ function getInitialSession(): { messages: Message[]; sessionId: string | null } 
   return { messages: [], sessionId: null }
 }
 
+function parseMeta(lines: string[], elapsedMs: number): MessageMeta | undefined {
+  const raw = lines
+    .map(l => l.replace(/^\[\d{2}:\d{2}:\d{2}\]\s*/, ''))
+    .find(l => l.startsWith('[TOKENS]'))
+  if (!raw) return undefined
+  const m = raw.match(/provider=(\S+)\s+model=(\S+)\s+in=(\d+)\s+out=(\d+)/)
+  if (!m) return undefined
+  return { provider: m[1], model: m[2], tokensIn: +m[3], tokensOut: +m[4], elapsedMs }
+}
+
+function fmtTokens(n: number): string {
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`
+}
+
+function fmtElapsed(ms: number): string {
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
+  return `${Math.floor(ms / 60000)}m ${Math.floor((ms % 60000) / 1000)}s`
+}
+
 function timeAgo(ts: number): string {
   const diff = Date.now() - ts
   const m = Math.floor(diff / 60000)
@@ -115,6 +150,7 @@ function cleanLogLines(lines: string[]): string {
       s.startsWith('[Error:') || s.startsWith('External MCP') ||
       s.startsWith('CORTEX ONLINE') || s.startsWith('Providers:') ||
       s.startsWith('Tools:') || s.startsWith('Press Enter') ||
+      s.startsWith('[TOKENS]') ||
       /^\[\d{2}:\d{2}:\d{2}\]/.test(s)
     ) continue
 
@@ -136,15 +172,35 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
   const [showHistory, setShowHistory] = useState(false)
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
   const [, setTimeTick] = useState(0)
+  const [chatProviders, setChatProviders] = useState<ChatProvider[]>([])
+  const [modelOverride, setModelOverride] = useState<string>('')
   const chatRef = useRef<HTMLDivElement>(null)
   const currentSessionId = useRef<string | null>(_initId)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const sendTimeRef = useRef<number>(0)
 
   useEffect(() => {
     if (!showHistory) return
     const id = setInterval(() => setTimeTick(t => t + 1), 60000)
     return () => clearInterval(id)
   }, [showHistory])
+
+  useEffect(() => {
+    fetch('/api/providers').then(r => r.json()).then(d => {
+      setChatProviders((d.providers ?? [])
+        .filter((p: any) => p.enabled)
+        .sort((a: any, b: any) => (a.priority ?? 99) - (b.priority ?? 99))
+        .map((p: any) => ({
+          name: p.name.toLowerCase(),
+          label: p.name,
+          model: p.model,
+          enabled: p.enabled,
+        })))
+    }).catch(() => {})
+    fetch('/api/cortex/model').then(r => r.json()).then(d => {
+      setModelOverride(d.override ?? '')
+    }).catch(() => {})
+  }, [])
 
   // Restore pending poll on refresh
   useEffect(() => {
@@ -292,7 +348,8 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
           cancelPoll()
           localStorage.removeItem(PENDING_KEY)
           setThinking(false)
-          setMessages(prev => [...prev, { role: 'cortex', text: response }])
+          const meta = parseMeta(newLines, Date.now() - sendTimeRef.current)
+          setMessages(prev => [...prev, { role: 'cortex', text: response, meta }])
           scrollDown()
           const voiceText = stripMd(response).slice(0, 1200)
           if (voiceText) speak(voiceText)
@@ -306,7 +363,8 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
               cancelPoll()
               localStorage.removeItem(PENDING_KEY)
               setThinking(false)
-              setMessages(prev => [...prev, { role: 'cortex', text: response }])
+              const meta = parseMeta(newLines, Date.now() - sendTimeRef.current)
+              setMessages(prev => [...prev, { role: 'cortex', text: response, meta }])
               scrollDown()
               const voiceText = stripMd(response).slice(0, 1200)
               if (voiceText) speak(voiceText)
@@ -326,6 +384,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
   async function send() {
     const msg = input.trim()
     if (!msg || thinking) return
+    sendTimeRef.current = Date.now()
     setInput('')
     setMessages(prev => [...prev, { role: 'user', text: msg }])
     scrollDown()
@@ -357,9 +416,38 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
     <div className="cortex-chat">
       <div className="cortex-glow">
         <div className="cortex-inner">
+          <div aria-hidden="true" className="aurora-field">
+            <div className="aurora-blob aurora-cyan" />
+            <div className="aurora-blob aurora-purple" />
+            <div className="aurora-blob aurora-pink" />
+          </div>
+
           <div className="chat-header-row">
             <div className="chat-header-left">
-              <span className="chat-label">CORTEX</span>
+              <div className="chat-model-wrap">
+                <span className="chat-label">CORTEX</span>
+                {chatProviders.length > 1 && (
+                  <select
+                    className="chat-model-select"
+                    value={modelOverride}
+                    title="Forzar provider para esta sesión"
+                    onChange={async e => {
+                      const val = e.target.value
+                      setModelOverride(val)
+                      await fetch('/api/cortex/model', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ provider: val || null }),
+                      }).catch(() => {})
+                    }}
+                  >
+                    <option value="">auto</option>
+                    {chatProviders.map(p => (
+                      <option key={p.name} value={p.name}>{p.label} · {p.model}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
               {sessions.length > 0 && (
                 <button
                   className="chat-history-btn"
@@ -429,6 +517,17 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
                         if (t) speak(t)
                       }}
                     >{voiceMuted ? '🔇' : '🔊'}</button>
+                  )}
+                  {m.role === 'cortex' && m.meta && (
+                    <div className="chat-meta">
+                      <span className="chat-meta-provider">{m.meta.provider}</span>
+                      <span className="chat-meta-sep">·</span>
+                      <span className="chat-meta-model">{m.meta.model}</span>
+                      <span className="chat-meta-sep">·</span>
+                      <span className="chat-meta-tokens">↑{fmtTokens(m.meta.tokensIn)} ↓{fmtTokens(m.meta.tokensOut)}</span>
+                      <span className="chat-meta-sep">·</span>
+                      <span className="chat-meta-time">{fmtElapsed(m.meta.elapsedMs)}</span>
+                    </div>
                   )}
                 </div>
               </div>
