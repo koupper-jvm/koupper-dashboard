@@ -1233,6 +1233,8 @@ pre, code { font-family: var(--mono); }
   position: relative; z-index: 1;
   background: rgba(3, 3, 5, 0.97); border-radius: 11px;
   flex: 1; display: flex; flex-direction: column; overflow: hidden;
+  isolation: isolate;
+  contain: layout style;
 }
 
 /* Aurora blobs inside the chat */
@@ -1242,6 +1244,8 @@ pre, code { font-family: var(--mono); }
 }
 .aurora-blob {
   position: absolute; border-radius: 50%;
+  will-change: transform;
+  transform: translateZ(0);
 }
 .aurora-cyan {
   width: 65%; height: 50%;
@@ -1436,9 +1440,8 @@ pre, code { font-family: var(--mono); }
   display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
   margin-top: 3px; padding: 0 2px;
   font-size: 9px; font-family: var(--mono);
-  opacity: 0; transition: opacity 0.2s;
+  opacity: 0.45;
 }
-.chat-cortex:hover .chat-meta { opacity: 0.55; }
 .chat-meta-provider { color: var(--accent); }
 .chat-meta-model    { color: var(--muted); }
 .chat-meta-tokens   { color: var(--muted-2); }

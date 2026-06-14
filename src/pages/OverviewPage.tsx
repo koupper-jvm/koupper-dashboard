@@ -109,12 +109,15 @@ export function OverviewPage() {
   const isActive = (s: string) => s === 'PROCESSING' || s === 'PENDING'
 
   const rawJobs = snapshot?.jobs ?? []
+  // Key by content so useMemo is stable across renders where reference changes but data doesn't
+  const jobsKey = rawJobs.map(j => `${j.id}:${j.status}:${j.finishedAt ?? ''}:${j.pipelineStep ?? ''}`).join('|')
   const jobs = useMemo(() => [...rawJobs].sort((a, b) => {
     const aAct = isActive(a.status), bAct = isActive(b.status)
     if (aAct !== bAct) return aAct ? -1 : 1
-    return parseTs(b.finishedAt) - parseTs(a.finishedAt)
+    const tDiff = parseTs(b.finishedAt) - parseTs(a.finishedAt)
+    return tDiff !== 0 ? tDiff : a.id.localeCompare(b.id) // stable tiebreaker
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [rawJobs])
+  }), [jobsKey])
 
   const totalPages = Math.ceil(jobs.length / PAGE_SIZE)
   const safePage   = Math.min(page, Math.max(0, totalPages - 1))
