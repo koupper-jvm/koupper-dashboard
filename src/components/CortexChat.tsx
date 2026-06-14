@@ -135,9 +135,16 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
   const [sessions, setSessions] = useState<ChatSession[]>(loadSessions)
   const [showHistory, setShowHistory] = useState(false)
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
+  const [, setTimeTick] = useState(0)
   const chatRef = useRef<HTMLDivElement>(null)
   const currentSessionId = useRef<string | null>(_initId)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  useEffect(() => {
+    if (!showHistory) return
+    const id = setInterval(() => setTimeTick(t => t + 1), 60000)
+    return () => clearInterval(id)
+  }, [showHistory])
 
   // Restore pending poll on refresh
   useEffect(() => {
