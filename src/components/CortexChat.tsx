@@ -174,10 +174,25 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
   const [, setTimeTick] = useState(0)
   const [chatProviders, setChatProviders] = useState<ChatProvider[]>([])
   const [modelOverride, setModelOverride] = useState<string>('')
+  // Live streaming stats while CORTEX is thinking
+  const [liveElapsed, setLiveElapsed]       = useState(0)
+  const [liveTokensIn, setLiveTokensIn]     = useState(0)
+  const [liveTokensOut, setLiveTokensOut]   = useState(0)
+  const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const currentSessionId = useRef<string | null>(_initId)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const sendTimeRef = useRef<number>(0)
+
+  // Live elapsed timer — runs every 500ms while thinking
+  useEffect(() => {
+    if (!thinking) {
+      if (elapsedTimerRef.current) { clearInterval(elapsedTimerRef.current); elapsedTimerRef.current = null }
+      return
+    }
+    elapsedTimerRef.current = setInterval(() => setLiveElapsed(Date.now() - sendTimeRef.current), 500)
+    return () => { if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current) }
+  }, [thinking])
 
   useEffect(() => {
     if (!showHistory) return
@@ -343,6 +358,9 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
         const newLines = (data.lines as string[]).slice(linesBeforeSend)
         const response = cleanLogLines(newLines)
 
+        // Update live output token estimate from partial response
+        if (response) setLiveTokensOut(Math.ceil(response.length / 3.5))
+
         // ━━━ divider marks end-of-response — show immediately
         if (response && newLines.some(l => l.includes('━━━'))) {
           cancelPoll()
@@ -386,6 +404,11 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
     if (!msg || thinking) return
     sendTimeRef.current = Date.now()
     setInput('')
+    // Estimate input tokens from full context (rough: 1 token ≈ 3.5 chars)
+    const ctxChars = messages.map(m => m.text).join(' ').length + msg.length
+    setLiveTokensIn(Math.ceil(ctxChars / 3.5))
+    setLiveTokensOut(0)
+    setLiveElapsed(0)
     setMessages(prev => [...prev, { role: 'user', text: msg }])
     scrollDown()
 
@@ -524,7 +547,9 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
                       <span className="chat-meta-sep">·</span>
                       <span className="chat-meta-model">{m.meta.model}</span>
                       <span className="chat-meta-sep">·</span>
-                      <span className="chat-meta-tokens">↑{fmtTokens(m.meta.tokensIn)} ↓{fmtTokens(m.meta.tokensOut)}</span>
+                      <span className="chat-meta-tokens-in">↑{fmtTokens(m.meta.tokensIn)}</span>
+                      <span className="chat-meta-sep"> </span>
+                      <span className="chat-meta-tokens-out">↓{fmtTokens(m.meta.tokensOut)}</span>
                       <span className="chat-meta-sep">·</span>
                       <span className="chat-meta-time">{fmtElapsed(m.meta.elapsedMs)}</span>
                     </div>
@@ -535,10 +560,19 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
             {thinking && (
               <div className="chat-msg chat-cortex">
                 <div className="chat-avatar">◈</div>
-                <div className="chat-bubble chat-typing">
-                  <span className="typing-dot" />
-                  <span className="typing-dot" />
-                  <span className="typing-dot" />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="chat-bubble chat-typing">
+                    <span className="typing-dot" />
+                    <span className="typing-dot" />
+                    <span className="typing-dot" />
+                  </div>
+                  <div className="chat-meta chat-meta-live">
+                    <span className="chat-meta-tokens-in">↑ ~{fmtTokens(liveTokensIn)}</span>
+                    <span className="chat-meta-sep">·</span>
+                    <span className="chat-meta-tokens-out">↓ {liveTokensOut > 0 ? `~${fmtTokens(liveTokensOut)}` : '…'}</span>
+                    <span className="chat-meta-sep">·</span>
+                    <span className="chat-meta-time">{fmtElapsed(liveElapsed)}</span>
+                  </div>
                 </div>
               </div>
             )}
