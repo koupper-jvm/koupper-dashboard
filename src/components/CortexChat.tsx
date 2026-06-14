@@ -25,11 +25,14 @@ interface Message {
   text: string
 }
 
+const IDLE_RESET_MS = 8 * 60 * 60 * 1000 // 8 hours
+
 interface ChatSession {
   id: string
   title: string
   messages: Message[]
   createdAt: number
+  lastActivity: number
 }
 
 interface Props {
@@ -60,7 +63,14 @@ function getInitialSession(): { messages: Message[]; sessionId: string | null } 
     if (!lastId) return { messages: [], sessionId: null }
     const sessions: ChatSession[] = JSON.parse(localStorage.getItem(SESSIONS_KEY) ?? '[]')
     const found = sessions.find(s => s.id === lastId)
-    if (found) return { messages: found.messages, sessionId: lastId }
+    if (found) {
+      const age = Date.now() - (found.lastActivity ?? found.createdAt)
+      if (age > IDLE_RESET_MS) {
+        localStorage.removeItem(ACTIVE_KEY)
+        return { messages: [], sessionId: null }
+      }
+      return { messages: found.messages, sessionId: lastId }
+    }
   } catch {}
   return { messages: [], sessionId: null }
 }
@@ -171,7 +181,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
     if (currentSessionId.current) {
       const idx = all.findIndex(s => s.id === currentSessionId.current)
       if (idx >= 0) {
-        all[idx] = { ...all[idx], title, messages }
+        all[idx] = { ...all[idx], title, messages, lastActivity: Date.now() }
         saveSessions(all)
         setSessions([...all])
         localStorage.setItem(ACTIVE_KEY, currentSessionId.current)
@@ -180,7 +190,8 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
     }
     const id = `session-${Date.now()}`
     currentSessionId.current = id
-    const newSession: ChatSession = { id, title, messages, createdAt: Date.now() }
+    const now = Date.now()
+    const newSession: ChatSession = { id, title, messages, createdAt: now, lastActivity: now }
     const updated = [newSession, ...all].slice(0, 20)
     saveSessions(updated)
     setSessions(updated)
