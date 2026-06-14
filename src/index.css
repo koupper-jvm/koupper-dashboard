@@ -902,6 +902,17 @@ pre, code { font-family: var(--mono); }
   -webkit-backdrop-filter: var(--blur);
   border: 1px solid var(--border); border-radius: var(--radius);
 }
+.cal-triggers {
+  margin-top: 20px;
+  padding: 12px 16px;
+  background: var(--card);
+  border: 1px solid var(--border); border-radius: var(--radius);
+  display: flex; flex-wrap: wrap; gap: 10px;
+}
+.cal-triggers-title {
+  width: 100%; font-size: 11px; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px;
+}
 .cal-legend-item {
   display: flex; align-items: flex-start; gap: 10px; font-size: 12px;
   cursor: pointer; padding: 8px 10px; border-radius: 8px;
@@ -1056,9 +1067,11 @@ pre, code { font-family: var(--mono); }
 .status-failed     { background: var(--accent-2); }
 .status-pending    { background: var(--yellow); }
 .status-dead       { background: var(--muted-2); }
-.log-job-info  { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-.log-job-id    { font-size: 12px; font-weight: 600; font-family: var(--mono); }
-.log-job-queue { font-size: 10px; color: var(--muted); }
+.log-job-info  { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.log-job-name  { font-size: 12px; font-weight: 600; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.log-job-run   { font-weight: 400; color: var(--muted); font-size: 10px; margin-left: 5px; }
+.log-job-meta  { display: flex; align-items: center; gap: 6px; }
+.log-job-queue { font-size: 10px; color: var(--accent); background: rgba(0,242,254,0.08); padding: 1px 5px; border-radius: 3px; }
 .log-job-time  { font-size: 10px; color: var(--muted); font-family: var(--mono); }
 
 /* ── Shared UI components ───────────────────────────────────────────────── */
