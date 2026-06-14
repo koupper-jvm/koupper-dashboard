@@ -1271,6 +1271,9 @@ pre, code { font-family: var(--mono); }
   font-size: 10px; color: var(--muted); flex: 1;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.chat-history-time {
+  font-size: 9px; color: var(--muted-2); flex-shrink: 0; white-space: nowrap;
+}
 .chat-history-del {
   background: transparent; border: none; color: var(--muted-2);
   cursor: pointer; font-size: 13px; padding: 0 2px; line-height: 1;

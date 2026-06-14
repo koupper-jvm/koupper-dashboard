@@ -75,6 +75,19 @@ function getInitialSession(): { messages: Message[]; sessionId: string | null } 
   return { messages: [], sessionId: null }
 }
 
+function timeAgo(ts: number): string {
+  const diff = Date.now() - ts
+  const m = Math.floor(diff / 60000)
+  if (m < 1)  return 'ahora'
+  if (m < 60) return `hace ${m}m`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `hace ${h}h`
+  const d = Math.floor(h / 24)
+  if (d === 1) return 'ayer'
+  if (d < 7)  return `hace ${d}d`
+  return new Date(ts).toLocaleDateString('es-MX', { month: 'short', day: 'numeric' })
+}
+
 function cleanLogLines(lines: string[]): string {
   const stripped = lines.map(l => l.replace(/^\[\d{2}:\d{2}:\d{2}\]\s*/, '').trimEnd())
 
@@ -371,6 +384,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
                     onClick={() => loadSession(s)}
                   >
                     <span className="chat-history-title">{s.title}</span>
+                    <span className="chat-history-time">{timeAgo(s.lastActivity ?? s.createdAt)}</span>
                     <button
                       className="chat-history-del"
                       onClick={e => requestDelete(s.id, e)}
