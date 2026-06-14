@@ -45,7 +45,19 @@ function scheduleLabel(s: Schedule): string {
   if (s.type === 'cron' && s.cron)      return cronToHuman(s.cron)
   if (s.type === 'rate' && s.rateMs)    return rateLabel(s.rateMs)
   if (s.type === 'once' && s.runAt)     return new Date(s.runAt).toLocaleString()
+  if (s.type === 'trigger') return triggerLabel(s)
   return ''
+}
+
+function triggerLabel(s: Schedule): string {
+  const cd = s.cooldown && s.cooldown > 0 ? ` · cooldown ${rateLabel(s.cooldown)}` : ''
+  switch (s.trigger) {
+    case 'queue_empty':   return `when queue '${s.queue ?? 'default'}' is empty${cd}`
+    case 'job_failed':    return `when job fails in '${s.queue ?? 'default'}'${cd}`
+    case 'file_created':  return `when file created in ${s.path ?? ''}${cd}`
+    case 'agent_down':    return `when ${s.watchedAgent ?? 'agent'} is down${cd}`
+    default: return 'reactive trigger'
+  }
 }
 
 function agentNames(s: Schedule): string[] {
@@ -196,7 +208,9 @@ function WeekCalendar({
 // ── Main page ─────────────────────────────────────────────────────────────────
 export function CalendarPage() {
   const { snapshot } = useApp()
-  const schedules = snapshot?.schedules ?? []
+  const allSchedules = snapshot?.schedules ?? []
+  const schedules = allSchedules.filter(s => s.type !== 'trigger')
+  const triggers  = allSchedules.filter(s => s.type === 'trigger')
   const [weekOffset, setWeekOffset] = useState(0)
   const [selected, setSelected] = useState<Schedule | null>(null)
 
@@ -268,6 +282,31 @@ export function CalendarPage() {
         </div>
       ) : (
         <WeekCalendar schedules={schedules} weekStart={weekStart} onSelect={setSelected} />
+      )}
+
+      {triggers.length > 0 && (
+        <div className="cal-triggers">
+          <div className="cal-triggers-title">Reactive triggers</div>
+          {triggers.map((s, i) => (
+            <div
+              key={s.id}
+              className="cal-legend-item"
+              onClick={() => setSelected(s)}
+              title="Click to view script"
+            >
+              <span className="cal-legend-dot" style={{ background: scheduleColor(schedules.length + i) }} />
+              <div className="cal-legend-body">
+                <div className="cal-legend-top">
+                  <span className="cal-legend-name">{displayName(s)}</span>
+                  <span className="cal-legend-info"><Clock size={11} />{triggerLabel(s)}</span>
+                  <span className={`cal-legend-status ${s.enabled ? 'enabled' : 'disabled'}`}>
+                    {s.enabled ? 'enabled' : 'disabled'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
       {selected && <AgentSourceModal schedule={selected} onClose={() => setSelected(null)} />}

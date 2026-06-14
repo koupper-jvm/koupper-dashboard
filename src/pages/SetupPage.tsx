@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronRight, ChevronLeft, Check, Zap, Cloud, MessageCircle, RefreshCw } from 'lucide-react'
 
-type Step = 'welcome' | 'primary' | 'cloud' | 'telegram' | 'restarting' | 'done'
+type Step = 'welcome' | 'primary' | 'secondary' | 'cloud' | 'telegram' | 'restarting' | 'done'
 
 interface LLMProvider {
   name: string
@@ -24,10 +24,9 @@ const PRESETS = [
 ]
 
 function StepDots({ current }: { current: number }) {
-  const steps = ['primary', 'cloud', 'telegram']
   return (
     <div className="setup-dots">
-      {steps.map((_, i) => (
+      {[0,1,2,3].map(i => (
         <span key={i} className={`setup-dot ${i < current ? 'done' : i === current ? 'active' : ''}`} />
       ))}
     </div>
@@ -40,6 +39,7 @@ export function SetupPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [alreadyConfigured, setAlreadyConfigured] = useState<boolean | null>(null)
+
   const [currentProviders, setCurrentProviders] = useState<any[]>([])
   const [hasTelegram, setHasTelegram] = useState(false)
 
@@ -58,16 +58,19 @@ export function SetupPage() {
         setCurrentProviders(providers)
 
         // Pre-populate form from existing config
-        const nonGroq = providers.filter(p => p.name !== 'GROQ')
+        const nonGroq = providers.filter(p => p.name !== 'GROQ').sort((a, b) => a.priority - b.priority)
         if (nonGroq.length > 0) {
           const p = nonGroq[0]
           setPrimary({ ...p })
-          // Detect matching preset
           const idx = p.url?.includes('localhost:11434') ? 1
             : p.name === 'OPENAI' || p.url?.includes('openai.com') ? 2
             : p.url ? 0
             : 3
           setPresetIdx(idx)
+        }
+        if (nonGroq.length > 1) {
+          setSecondary({ ...nonGroq[1] })
+          setSecondaryEnabled(true)
         }
         const groq = providers.find(p => p.name === 'GROQ')
         if (groq) {
@@ -84,12 +87,50 @@ export function SetupPage() {
   })
   const [presetIdx, setPresetIdx] = useState(0)
 
+  const [secondary, setSecondary] = useState<LLMProvider>({
+    name: 'LAN', url: '', model: '', apiKey: 'lm-studio',
+    enabled: true, priority: 2, role: 'general', ctx: 131072, noTools: false,
+  })
+  const [secondaryEnabled, setSecondaryEnabled] = useState(false)
+
+  const [primaryTest, setPrimaryTest]     = useState<'idle'|'testing'|'ok'|'error'>('idle')
+  const [primaryTestMsg, setPrimaryTestMsg] = useState('')
+  const [secondaryTest, setSecondaryTest]   = useState<'idle'|'testing'|'ok'|'error'>('idle')
+  const [secondaryTestMsg, setSecondaryTestMsg] = useState('')
+
   const [groqKey, setGroqKey] = useState('')
   const [groqEnabled, setGroqEnabled] = useState(false)
 
   const [telegramToken, setTelegramToken] = useState('')
   const [telegramChatId, setTelegramChatId] = useState('')
   const [telegramSkip, setTelegramSkip] = useState(true)
+
+  async function testProvider(url: string, apiKey: string,
+    setStatus: (s: 'idle'|'testing'|'ok'|'error') => void,
+    setMsg: (m: string) => void
+  ) {
+    if (!url.trim()) return
+    setStatus('testing')
+    setMsg('')
+    try {
+      const res = await fetch('/api/test-provider', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: url.trim(), apiKey: apiKey.trim() }),
+      })
+      const d = await res.json()
+      if (d.ok) {
+        setStatus('ok')
+        setMsg(d.models?.length ? d.models.slice(0, 2).join(', ') : 'conectado')
+      } else {
+        setStatus('error')
+        setMsg(d.error ?? 'Sin respuesta')
+      }
+    } catch (e: any) {
+      setStatus('error')
+      setMsg(e.message ?? 'Error de red')
+    }
+  }
 
   function applyPreset(idx: number) {
     const p = PRESETS[idx]
@@ -111,12 +152,15 @@ export function SetupPage() {
     setSaving(true)
     setError('')
     try {
-      const providers: LLMProvider[] = [primary]
+      const providers: LLMProvider[] = [{ ...primary, priority: 1 }]
+      if (secondaryEnabled && secondary.url.trim() && secondary.model.trim()) {
+        providers.push({ ...secondary, priority: 2 })
+      }
       if (groqEnabled && groqKey) {
         providers.push({
           name: 'GROQ', url: 'https://api.groq.com/openai/v1',
           model: 'llama-3.3-70b-versatile', apiKey: groqKey,
-          enabled: true, priority: 2, role: 'fast', ctx: 131072, noTools: false,
+          enabled: true, priority: secondaryEnabled ? 3 : 2, role: 'fast', ctx: 131072, noTools: false,
         })
       }
 
@@ -218,7 +262,7 @@ export function SetupPage() {
               <button className="setup-btn-primary" onClick={() => navigate('/')}>
                 Ir al Dashboard <ChevronRight size={16} />
               </button>
-              <button className="setup-btn-ghost" onClick={() => { setAlreadyConfigured(false); setStep('primary') }}>
+              <button className="setup-btn-ghost" onClick={() => setStep('primary')}>
                 Reconfigurar
               </button>
             </div>
@@ -278,9 +322,18 @@ export function SetupPage() {
             <div className="setup-fields">
               <div className="setup-field">
                 <label>URL</label>
-                <input className="setup-input" value={primary.url}
-                  placeholder="http://192.168.1.8:1234/v1"
-                  onChange={e => setPrimary(p => ({ ...p, url: e.target.value }))} />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input className="setup-input" value={primary.url}
+                    placeholder="http://192.168.1.8:1234/v1"
+                    onChange={e => { setPrimary(p => ({ ...p, url: e.target.value })); setPrimaryTest('idle') }} />
+                  <button className="setup-btn-ghost" style={{ whiteSpace: 'nowrap', fontSize: 12 }}
+                    disabled={!primary.url.trim() || primaryTest === 'testing'}
+                    onClick={() => testProvider(primary.url, primary.apiKey, setPrimaryTest, setPrimaryTestMsg)}>
+                    {primaryTest === 'testing' ? '…' : 'Probar'}
+                  </button>
+                </div>
+                {primaryTest === 'ok'    && <span style={{ fontSize: 11, color: '#4ade80' }}>✓ {primaryTestMsg}</span>}
+                {primaryTest === 'error' && <span style={{ fontSize: 11, color: '#ff007a' }}>✗ {primaryTestMsg}</span>}
               </div>
               <div className="setup-field">
                 <label>Model</label>
@@ -305,17 +358,79 @@ export function SetupPage() {
               <button className="setup-btn-ghost" onClick={() => setStep('welcome')}><ChevronLeft size={14} /> Back</button>
               <button className="setup-btn-primary"
                 disabled={!primary.url.trim() || !primary.model.trim()}
-                onClick={() => setStep('cloud')}>
+                onClick={() => setStep('secondary')}>
                 Continue <ChevronRight size={16} />
               </button>
             </div>
           </div>
         )}
 
-        {/* STEP 2 — Cloud fallback */}
-        {step === 'cloud' && (
+        {/* STEP 2 — Secondary LLM */}
+        {step === 'secondary' && (
           <div className="setup-step">
             <StepDots current={1} />
+            <h2 className="setup-step-title"><Zap size={18} /> LLM Secundario</h2>
+            <p className="setup-step-desc">
+              Opcional. Fallback antes de la nube — ideal para un modelo en LAN o servidor local.
+            </p>
+
+            <label className="setup-checkbox setup-checkbox-big">
+              <input type="checkbox" checked={secondaryEnabled}
+                onChange={e => setSecondaryEnabled(e.target.checked)} />
+              Configurar LLM secundario
+            </label>
+
+            {secondaryEnabled && (
+              <div className="setup-fields">
+                <div className="setup-field">
+                  <label>URL</label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input className="setup-input" value={secondary.url}
+                      placeholder="http://192.168.1.X:1234/v1"
+                      onChange={e => { setSecondary(p => ({ ...p, url: e.target.value })); setSecondaryTest('idle') }} />
+                    <button className="setup-btn-ghost" style={{ whiteSpace: 'nowrap', fontSize: 12 }}
+                      disabled={!secondary.url.trim() || secondaryTest === 'testing'}
+                      onClick={() => testProvider(secondary.url, secondary.apiKey, setSecondaryTest, setSecondaryTestMsg)}>
+                      {secondaryTest === 'testing' ? '…' : 'Probar'}
+                    </button>
+                  </div>
+                  {secondaryTest === 'ok'    && <span style={{ fontSize: 11, color: '#4ade80' }}>✓ {secondaryTestMsg}</span>}
+                  {secondaryTest === 'error' && <span style={{ fontSize: 11, color: '#ff007a' }}>✗ {secondaryTestMsg}</span>}
+                </div>
+                <div className="setup-field">
+                  <label>Model</label>
+                  <input className="setup-input" value={secondary.model}
+                    placeholder="google/gemma-4-12b"
+                    onChange={e => setSecondary(p => ({ ...p, model: e.target.value }))} />
+                </div>
+                <div className="setup-field">
+                  <label>API Key</label>
+                  <input className="setup-input" value={secondary.apiKey}
+                    placeholder="lm-studio / ollama / sk-..."
+                    onChange={e => setSecondary(p => ({ ...p, apiKey: e.target.value }))} />
+                </div>
+                <div className="setup-field">
+                  <label>Nombre</label>
+                  <input className="setup-input" value={secondary.name}
+                    placeholder="LAN"
+                    onChange={e => setSecondary(p => ({ ...p, name: e.target.value.toUpperCase() }))} />
+                </div>
+              </div>
+            )}
+
+            <div className="setup-nav">
+              <button className="setup-btn-ghost" onClick={() => setStep('primary')}><ChevronLeft size={14} /> Back</button>
+              <button className="setup-btn-primary" onClick={() => setStep('cloud')}>
+                Continue <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* STEP 3 — Cloud fallback */}
+        {step === 'cloud' && (
+          <div className="setup-step">
+            <StepDots current={2} />
             <h2 className="setup-step-title"><Cloud size={18} /> Cloud Fallback</h2>
             <p className="setup-step-desc">
               Optional. Used when local model is unavailable.<br />
@@ -341,7 +456,7 @@ export function SetupPage() {
             )}
 
             <div className="setup-nav">
-              <button className="setup-btn-ghost" onClick={() => setStep('primary')}><ChevronLeft size={14} /> Back</button>
+              <button className="setup-btn-ghost" onClick={() => setStep('secondary')}><ChevronLeft size={14} /> Back</button>
               <button className="setup-btn-primary" onClick={() => setStep('telegram')}>
                 Continue <ChevronRight size={16} />
               </button>
@@ -352,16 +467,16 @@ export function SetupPage() {
         {/* STEP 3 — Telegram */}
         {step === 'telegram' && (
           <div className="setup-step">
-            <StepDots current={2} />
+            <StepDots current={3} />
             <h2 className="setup-step-title"><MessageCircle size={18} /> Telegram Notifications</h2>
             <p className="setup-step-desc">
               Optional. CORTEX sends you job results and alerts via Telegram.
             </p>
 
             {hasTelegram && telegramSkip && (
-              <div className="setup-config-row" style={{ marginBottom: 12 }}>
-                <span className="setup-config-badge on" style={{ marginLeft: 0 }}>configured</span>
-                <span style={{ fontSize: 12, color: 'var(--muted)', marginLeft: 8 }}>Mantener configuración existente</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+                <span className="setup-config-badge on">configured</span>
+                <span style={{ fontSize: 12, color: 'var(--muted)' }}>Mantener configuración existente</span>
               </div>
             )}
 

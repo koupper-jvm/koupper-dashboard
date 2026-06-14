@@ -70,6 +70,10 @@ export function LogsPage() {
   const jobs = useMemo(() => {
     const all = snapshot?.jobs ?? []
     return [...all].sort((a, b) => {
+      const aActive = !a.finishedAt
+      const bActive = !b.finishedAt
+      if (aActive && !bActive) return -1
+      if (!aActive && bActive) return 1
       const ta = a.finishedAt ?? a.time ?? ''
       const tb = b.finishedAt ?? b.time ?? ''
       return tb.localeCompare(ta)

@@ -137,7 +137,6 @@ export function ProvidersPage() {
   const [loading, setLoading] = useState(true)
   const [dirty, setDirty] = useState(false)
   const [saveState, setSaveState] = useState<SaveState>('idle')
-  const [affectedAgents, setAffectedAgents] = useState<string[]>([])
   const [restartStates, setRestartStates] = useState<RestartState>({})
 
   useEffect(() => {
@@ -193,7 +192,6 @@ export function ProvidersPage() {
         setHasFile(true)
         setSaveState('saved')
         setDirty(false)
-        setAffectedAgents(d.affectedAgents ?? [])
         setRestartStates({})
       } else {
         setSaveState('error')
@@ -204,18 +202,6 @@ export function ProvidersPage() {
     }
   }
 
-  async function restartAgent(name: string) {
-    setRestartStates(s => ({ ...s, [name]: 'restarting' }))
-    try {
-      const res = await fetch('/api/run-agent', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: `${name}.kts`, queue: 'default' }),
-      })
-      setRestartStates(s => ({ ...s, [name]: res.ok ? 'done' : 'error' }))
-    } catch {
-      setRestartStates(s => ({ ...s, [name]: 'error' }))
-    }
-  }
 
   return (
     <div className="page">
@@ -263,28 +249,27 @@ export function ProvidersPage() {
         </div>
       )}
 
-      {saveState === 'saved' && affectedAgents.length > 0 && (
+      {saveState === 'saved' && (
         <div className="prov-restart-bar">
-          <span>Saved — restart affected agents to apply:</span>
-          <div className="prov-restart-agents">
-            {affectedAgents.map(name => {
-              const s = restartStates[name] ?? 'idle'
-              return (
-                <button
-                  key={name}
-                  className={`prov-restart-btn prov-restart-${s}`}
-                  disabled={s === 'restarting' || s === 'done'}
-                  onClick={() => restartAgent(name)}
-                >
-                  {s === 'restarting' && <RefreshCw size={12} className="spin" />}
-                  {s === 'done'       && '✓'}
-                  {s === 'error'      && '✗'}
-                  {s === 'idle'       && '↺'}
-                  {' '}{name}
-                </button>
-              )
-            })}
-          </div>
+          <span>Guardado — reinicia CORTEX para aplicar el nuevo orden de providers.</span>
+          <button
+            className={`prov-restart-btn prov-restart-${restartStates['__system__'] ?? 'idle'}`}
+            disabled={restartStates['__system__'] === 'restarting' || restartStates['__system__'] === 'done'}
+            onClick={async () => {
+              setRestartStates(s => ({ ...s, '__system__': 'restarting' }))
+              try {
+                const res = await fetch('/api/restart', { method: 'POST' })
+                setRestartStates(s => ({ ...s, '__system__': res.ok ? 'done' : 'error' }))
+              } catch {
+                setRestartStates(s => ({ ...s, '__system__': 'error' }))
+              }
+            }}
+          >
+            {restartStates['__system__'] === 'restarting' && <RefreshCw size={12} className="spin" />}
+            {restartStates['__system__'] === 'done'       && '✓ Reiniciando…'}
+            {restartStates['__system__'] === 'error'      && '✗ Error'}
+            {(!restartStates['__system__'] || restartStates['__system__'] === 'idle') && '↺ Reiniciar CORTEX'}
+          </button>
         </div>
       )}
 
