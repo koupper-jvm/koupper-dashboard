@@ -438,29 +438,36 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
   const isReady = effective === 'ready'
   const isOff   = node.status === 'uninstalled'
   const isStale = effective === 'stale'
-  const [reconnecting, setReconnecting] = useState(false)
+  const [reconnecting,     setReconnecting]     = useState(false)
   const [reconnectPending, setReconnectPending] = useState(false)
-  const [showRunModal, setShowRunModal] = useState(false)
+  const [reconnectError,   setReconnectError]   = useState(false)
+  const [actioning,        setActioning]        = useState(false)
+  const [showRunModal,     setShowRunModal]     = useState(false)
+  const [showEditModal,    setShowEditModal]    = useState(false)
+  const [confirmDelete,    setConfirmDelete]    = useState(false)
+
+  const busy = reconnecting || reconnectPending || actioning
 
   useEffect(() => {
-    if (reconnectPending && isReady) setReconnectPending(false)
+    if (reconnectPending && isReady) { setReconnectPending(false); setReconnectError(false) }
   }, [isReady, reconnectPending])
 
   useEffect(() => {
     if (!reconnectPending) return
-    const t = setTimeout(() => setReconnectPending(false), 120_000)
+    const t = setTimeout(() => { setReconnectPending(false); setReconnectError(true) }, 30_000)
     return () => clearTimeout(t)
   }, [reconnectPending])
-  const [showEditModal, setShowEditModal] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
 
   async function handleDelete() {
+    setActioning(true)
     await fetch(`/api/nodes/delete/${encodeURIComponent(node.host)}`).catch(() => {})
     setConfirmDelete(false)
     refreshNodes()
+    setActioning(false)
   }
 
   async function handleUninstall() {
+    setActioning(true)
     await fetch('/api/run-agent', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -474,17 +481,18 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
         },
       }),
     }).catch(() => {})
+    setActioning(false)
   }
 
   async function handleReconnect() {
     setReconnecting(true)
+    setReconnectError(false)
     try {
       const res = await fetch(`/api/nodes/touch/${encodeURIComponent(node.host)}`)
       const data = await res.json()
-      if (data.ok) {
-        setReconnectPending(true)
-      }
-    } catch {}
+      if (data.ok) setReconnectPending(true)
+      else setReconnectError(true)
+    } catch { setReconnectError(true) }
     setReconnecting(false)
   }
 
@@ -555,49 +563,54 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
         </>
       )}
 
+      {/* Status message — separate from action row */}
+      {(reconnectPending || reconnectError) && (
+        <div className={`node-card-msg ${reconnectError ? 'node-card-msg-error' : 'node-card-msg-warn'}`}>
+          {reconnectError
+            ? <><span>✗</span> Sin respuesta — verifica que el nodo esté activo</>
+            : <><span>⟳</span> Esperando heartbeat del nodo…</>}
+        </div>
+      )}
+
       {confirmDelete ? (
-        <div className="node-card-actions" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-          <span style={{ fontSize: 12, color: 'var(--danger, #f87171)', textAlign: 'center' }}>
-            ¿Eliminar <strong>{node.host}</strong> del registro?
-          </span>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button className="node-action-btn" style={{ flex: 1 }} onClick={() => setConfirmDelete(false)}>Cancelar</button>
-            <button className="node-action-btn node-action-danger" style={{ flex: 1 }} onClick={handleDelete}>Confirmar</button>
+        <div className="node-card-actions node-card-actions-confirm">
+          <span className="node-confirm-text">¿Eliminar <strong>{node.host}</strong>?</span>
+          <div className="node-confirm-btns">
+            <button className="node-action-btn" style={{ flex: 1 }} onClick={() => setConfirmDelete(false)} disabled={busy}>Cancelar</button>
+            <button className="node-action-btn node-action-danger" style={{ flex: 1 }} onClick={handleDelete} disabled={busy}>Confirmar</button>
           </div>
         </div>
       ) : (
         <div className="node-card-actions">
+          {/* Primary actions — text label */}
           {!isOff && isStale && !reconnectPending && (
-            <button className="node-action-btn node-action-primary" onClick={handleReconnect}
-              disabled={reconnecting}>
-              <Wifi size={11} style={{ display: 'inline', marginRight: 4 }} />
-              {reconnecting ? 'Enviando…' : 'Reconnect'}
+            <button className="node-action-btn node-action-primary" onClick={handleReconnect} disabled={busy}>
+              <Wifi size={11} />
+              {reconnecting ? 'Enviando…' : 'Reconectar'}
             </button>
-          )}
-          {!isOff && reconnectPending && (
-            <span style={{ fontSize: 11, color: '#fbbf24' }}>⟳ Esperando heartbeat del nodo…</span>
           )}
           {!isOff && isReady && node.agents.length > 0 && (
-            <button className="node-action-btn" onClick={() => setShowRunModal(true)}>
-              <Play size={11} style={{ display: 'inline', marginRight: 4 }} />Run script
+            <button className="node-action-btn" onClick={() => setShowRunModal(true)} disabled={busy}>
+              <Play size={11} />Run
             </button>
           )}
+
+          {/* Spacer pushes icon actions to the right */}
+          <div style={{ flex: 1 }} />
+
+          {/* Secondary icon-only actions */}
           {!isOff && (
-            <button className="node-action-btn" onClick={() => setShowEditModal(true)}>
-              <Pencil size={11} style={{ display: 'inline', marginRight: 4 }} />Edit
+            <button className="node-action-btn node-action-icon" title="Editar nodo" onClick={() => setShowEditModal(true)} disabled={busy}>
+              <Pencil size={13} />
             </button>
           )}
-          {!isOff && (
-            <button className="node-action-btn node-action-danger" onClick={handleUninstall}>
-              <Trash2 size={11} style={{ display: 'inline', marginRight: 4 }} />Uninstall
+          {isReady && (
+            <button className="node-action-btn node-action-icon node-action-danger" title="Desinstalar koupper del nodo" onClick={handleUninstall} disabled={busy}>
+              <Trash2 size={13} />
             </button>
           )}
-          <button
-            className="node-action-btn"
-            style={{ marginLeft: isOff ? 0 : 'auto' }}
-            onClick={() => setConfirmDelete(true)}
-          >
-            Eliminar
+          <button className="node-action-btn node-action-icon" title="Eliminar del registro" onClick={() => setConfirmDelete(true)} disabled={busy}>
+            <X size={13} />
           </button>
         </div>
       )}
@@ -615,10 +628,12 @@ function EditNodeModal({ node, onClose, onSaved }: {
     role:          node.role ?? 'indexer',
     workspacePath: node.workspacePath ?? '',
     sshUser:       node.sshUser ?? '',
+    sshPassword:   node.sshPassword ?? '',
     sshKeyPath:    node.sshKeyPath ?? '',
     llmUrl:        node.llmUrl ?? '',
     llmModel:      node.llmModel ?? '',
   })
+  const [showPwd, setShowPwd] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved,  setSaved]  = useState(false)
 
@@ -627,13 +642,14 @@ function EditNodeModal({ node, onClose, onSaved }: {
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     setSaving(true)
-    const body: Record<string, string> = {}
+    const body: Record<string, string> = { host: node.host }
     Object.entries(form).forEach(([k, v]) => { if (v.trim()) body[k] = v.trim() })
     body.role = form.role
-    await fetch(`/api/nodes/update/${encodeURIComponent(node.host)}`, {
+    const res = await fetch('/api/nodes/update', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    }).catch(() => {})
+    }).catch(() => null)
+    if (!res?.ok) { setSaving(false); return }
     setSaving(false)
     setSaved(true)
     onSaved()
@@ -671,9 +687,27 @@ function EditNodeModal({ node, onClose, onSaved }: {
                 <input className="modal-input" value={form.sshUser} onChange={e => set('sshUser', e.target.value)} placeholder="pi" />
               </div>
               <div className="modal-field">
-                <label className="modal-label">Clave SSH</label>
-                <input className="modal-input" value={form.sshKeyPath} onChange={e => set('sshKeyPath', e.target.value)} placeholder="~/.ssh/id_rsa" />
+                <label className="modal-label">Password SSH</label>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    className="modal-input" style={{ paddingRight: 32, width: '100%', boxSizing: 'border-box' }}
+                    type={showPwd ? 'text' : 'password'}
+                    value={form.sshPassword}
+                    onChange={e => set('sshPassword', e.target.value)}
+                    placeholder="••••••••"
+                    autoComplete="new-password"
+                  />
+                  <button type="button" onClick={() => setShowPwd(v => !v)}
+                    style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)',
+                      background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 11, padding: '2px 4px' }}>
+                    {showPwd ? 'ocultar' : 'ver'}
+                  </button>
+                </div>
               </div>
+            </div>
+            <div className="modal-field">
+              <label className="modal-label">Llave SSH <span style={{ color: 'var(--muted)', fontWeight: 400 }}>(opcional — alternativa al password)</span></label>
+              <input className="modal-input" value={form.sshKeyPath} onChange={e => set('sshKeyPath', e.target.value)} placeholder="~/.ssh/id_rsa" />
             </div>
             <div className="modal-row">
               <div className="modal-field">

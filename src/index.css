@@ -272,6 +272,10 @@ pre, code { font-family: var(--mono); }
   padding: 28px 32px;
   max-width: 1400px;
   width: 100%;
+  box-sizing: border-box;
+}
+@media (max-width: 900px) {
+  .page { padding: 20px 16px; }
 }
 .page-split {
   display: flex;
@@ -305,7 +309,7 @@ pre, code { font-family: var(--mono); }
 .page-time {
   font-size: 12px; color: var(--muted); font-family: var(--mono);
 }
-.page-header-actions { display: flex; align-items: center; gap: 10px; }
+.page-header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .section-title {
   display: flex; align-items: center;
   font-size: 11px; font-weight: 700; letter-spacing: 0.12em;
@@ -451,7 +455,7 @@ pre, code { font-family: var(--mono); }
 }
 .col-search { margin-bottom: 10px; }
 .jobs-cards { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-.jobs-log-actions { display: flex; gap: 8px; }
+.jobs-log-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .job-card {
   background: var(--card);
@@ -830,15 +834,15 @@ pre, code { font-family: var(--mono); }
 .node-card-add:hover { border-color: rgba(0,242,254,0.2); color: var(--muted); }
 .node-add-sub { font-size: 11px; }
 
-.node-card-header { display: flex; align-items: center; gap: 14px; }
+.node-card-header { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .node-card-icon {
   width: 40px; height: 40px; border-radius: 12px;
   background: rgba(255,255,255,0.04); border: 1px solid var(--border);
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
 }
-.node-card-info { flex: 1; }
-.node-card-host { font-size: 15px; font-weight: 700; font-family: var(--mono); }
+.node-card-info { flex: 1; min-width: 0; }
+.node-card-host { font-size: 15px; font-weight: 700; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node-card-status-text { font-size: 11px; margin-top: 2px; }
 .text-green { color: var(--green); }
 .text-muted { color: var(--muted); }
@@ -846,6 +850,7 @@ pre, code { font-family: var(--mono); }
 .node-status-chip {
   font-size: 10px; font-weight: 700; letter-spacing: 0.06em;
   border-radius: 999px; padding: 3px 12px;
+  flex-shrink: 0;
 }
 .chip-green { background: var(--green-dim); color: var(--green); border: 1px solid rgba(74,222,128,0.2); }
 .chip-gray  { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
@@ -1013,6 +1018,8 @@ pre, code { font-family: var(--mono); }
   font-size: 10px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.cal-event-past     { background: rgba(30,30,40,0.5); opacity: 0.45; }
+.cal-event-upcoming { }
 .cal-event-name { font-family: var(--mono); }
 
 .cal-demo-note {
@@ -1822,10 +1829,28 @@ pre, code { font-family: var(--mono); }
 
 /* ── Node card actions ──────────────────────────────────────────────────── */
 .node-card-actions {
-  display: flex; gap: 8px;
+  display: flex; gap: 6px; align-items: center;
   padding-top: 12px;
   border-top: 1px solid var(--border);
   margin-top: 12px;
+}
+.node-card-actions-confirm {
+  flex-direction: column; gap: 8px; align-items: stretch;
+}
+.node-confirm-text {
+  font-size: 12px; color: var(--red, #f87171); text-align: center;
+}
+.node-confirm-btns { display: flex; gap: 6px; }
+.node-card-msg {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; padding: 6px 10px; border-radius: 6px;
+  margin-top: 10px;
+}
+.node-card-msg-warn  { background: rgba(251,191,36,0.08); color: #fbbf24; border: 1px solid rgba(251,191,36,0.2); }
+.node-card-msg-error { background: rgba(248,113,113,0.08); color: var(--red, #f87171); border: 1px solid rgba(248,113,113,0.2); }
+.node-action-icon {
+  padding: 5px 7px !important;
+  flex-shrink: 0;
 }
 .node-action-btn {
   display: flex; align-items: center; gap: 5px;
@@ -1838,8 +1863,8 @@ pre, code { font-family: var(--mono); }
   background: rgba(255,255,255,0.07);
   border-color: var(--border-2); color: var(--text);
 }
-.node-action-btn:disabled { opacity: 0.4; cursor: default; }
-.node-action-danger:hover  { border-color: var(--accent-2) !important; color: var(--accent-2) !important; }
+.node-action-btn:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
+.node-action-danger:hover:not(:disabled)  { border-color: var(--accent-2) !important; color: var(--accent-2) !important; }
 .node-action-primary {
   background: rgba(251,191,36,0.08) !important;
   border-color: rgba(251,191,36,0.3) !important;

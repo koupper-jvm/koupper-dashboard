@@ -7,6 +7,7 @@ export interface NodeInfo {
   agents: string[]
   registeredAt: string
   sshUser?: string
+  sshPassword?: string
   sshKeyPath?: string
   workspacePath?: string
   llmUrl?: string

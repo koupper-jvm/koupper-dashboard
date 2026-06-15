@@ -261,6 +261,17 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
     }, 50)
   }
 
+  // Scroll to bottom on initial mount after session is restored from localStorage
+  useEffect(() => {
+    if (_initMsgs.length === 0) return
+    // Use a longer delay to allow ReactMarkdown to finish rendering all messages
+    const t = setTimeout(() => {
+      if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight
+    }, 300)
+    return () => clearTimeout(t)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     if (messages.length === 0) return
     const all = loadSessions()
