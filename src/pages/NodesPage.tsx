@@ -625,6 +625,7 @@ function EditNodeModal({ node, onClose, onSaved }: {
   node: NodeInfo; onClose: () => void; onSaved: () => void
 }) {
   const [form, setForm] = useState({
+    host:          node.host ?? '',
     role:          node.role ?? 'indexer',
     workspacePath: node.workspacePath ?? '',
     sshUser:       node.sshUser ?? '',
@@ -643,8 +644,9 @@ function EditNodeModal({ node, onClose, onSaved }: {
     e.preventDefault()
     setSaving(true)
     const body: Record<string, string> = { host: node.host }
-    Object.entries(form).forEach(([k, v]) => { if (v.trim()) body[k] = v.trim() })
+    Object.entries(form).forEach(([k, v]) => { if (k !== 'host' && v.trim()) body[k] = v.trim() })
     body.role = form.role
+    if (form.host.trim() && form.host.trim() !== node.host) body.newHost = form.host.trim()
     const res = await fetch('/api/nodes/update', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -665,6 +667,10 @@ function EditNodeModal({ node, onClose, onSaved }: {
         </div>
         <form onSubmit={handleSave}>
           <div className="modal-body">
+            <div className="modal-field">
+              <label className="modal-label">IP / Host</label>
+              <input className="modal-input" value={form.host} onChange={e => set('host', e.target.value)} placeholder="192.168.1.20" />
+            </div>
             <div className="modal-field">
               <label className="modal-label">Rol</label>
               <div style={{ display: 'flex', gap: 6 }}>
