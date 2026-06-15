@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { ChevronLeft, ChevronRight, Clock, Bot, X, Code2 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import type { Schedule } from '../types/api'
@@ -16,6 +16,14 @@ function cronToHuman(cron: string): string {
   const parts = cron.trim().split(/\s+/)
   if (parts.length < 5) return cron
   const [rawMin, rawHour, , , rawDow] = parts
+
+  // Every N hours pattern
+  const everyNHours = rawHour.match(/^\*\/(\d+)$/)
+  if (everyNHours) {
+    const n = parseInt(everyNHours[1])
+    return n === 1 ? 'Every hour' : `Every ${n}h`
+  }
+
   const hour = parseInt(rawHour)
   const min  = parseInt(rawMin)
   if (rawHour === '*' || isNaN(hour)) return cron
@@ -127,18 +135,32 @@ function AgentSourceModal({ schedule, onClose }: { schedule: Schedule; onClose: 
 // ── Week calendar ─────────────────────────────────────────────────────────────
 interface CalEvent { schedule: Schedule; color: string; hour: number; dayOfWeek: number }
 
+function expandHours(raw: string): number[] {
+  if (raw === '*') return Array.from({ length: 24 }, (_, i) => i)
+  if (/^\*\/(\d+)$/.test(raw)) {
+    const step = parseInt(raw.slice(2))
+    const out: number[] = []
+    for (let h = 0; h < 24; h += step) out.push(h)
+    return out
+  }
+  const n = parseInt(raw)
+  return isNaN(n) ? [0] : [n]
+}
+
 function buildWeekEvents(schedules: Schedule[]): CalEvent[][] {
   const byDay: CalEvent[][] = Array.from({ length: 7 }, () => [])
   schedules.forEach((s, i) => {
     const color = scheduleColor(i)
     if (s.type === 'cron' && s.cron) {
       const parts = s.cron.trim().split(/\s+/)
-      const hour  = parseInt(parts[1]) || 0
+      const hours = expandHours(parts[1] ?? '0')
       const dow   = parts[4] ?? '*'
       const days  = dow === '*' ? [0,1,2,3,4,5,6]
                   : dow === '1-5' ? [1,2,3,4,5]
                   : dow.split(',').map(Number).filter(n => !isNaN(n))
-      days.forEach(d => byDay[d]?.push({ schedule: s, color, hour, dayOfWeek: d }))
+      days.forEach(d => hours.forEach(hour =>
+        byDay[d]?.push({ schedule: s, color, hour, dayOfWeek: d })
+      ))
     } else if (s.type === 'rate') {
       for (let d = 0; d < 7; d++) byDay[d].push({ schedule: s, color, hour: 0, dayOfWeek: d })
     }
@@ -151,19 +173,25 @@ function WeekCalendar({
 }: { schedules: Schedule[]; weekStart: Date; onSelect: (s: Schedule) => void }) {
   const byDay = buildWeekEvents(schedules)
   const hours = Array.from({ length: 24 }, (_, i) => i)
+  const now   = new Date()
   const days  = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(weekStart)
     d.setDate(weekStart.getDate() + i)
     return d
   })
-  const today = new Date()
+
+  function isPast(day: Date, hour: number): boolean {
+    const slot = new Date(day)
+    slot.setHours(hour, 0, 0, 0)
+    return slot < now
+  }
 
   return (
     <div className="cal-week">
       <div className="cal-week-header">
         <div className="cal-time-gutter" />
         {days.map((d, i) => {
-          const isToday = d.toDateString() === today.toDateString()
+          const isToday = d.toDateString() === now.toDateString()
           return (
             <div key={i} className={`cal-day-header ${isToday ? 'cal-today' : ''}`}>
               <div className="cal-day-name">{DAYS[d.getDay()]}</div>
@@ -179,22 +207,28 @@ function WeekCalendar({
             <div className="cal-time-label">
               {h === 0 ? '12am' : h < 12 ? `${h}am` : h === 12 ? '12pm' : `${h-12}pm`}
             </div>
-            {days.map((_, di) => {
+            {days.map((day, di) => {
               const evs = byDay[di]?.filter(e => e.hour === h) ?? []
               return (
                 <div key={di} className="cal-cell">
-                  {evs.map((ev, ei) => (
-                    <div
-                      key={ei}
-                      className="cal-event"
-                      style={{ background: `${ev.color}22`, borderLeft: `3px solid ${ev.color}`, cursor: 'pointer' }}
-                      onClick={() => onSelect(ev.schedule)}
-                    >
-                      <span className="cal-event-name" style={{ color: ev.color }}>
-                        {displayName(ev.schedule)}
-                      </span>
-                    </div>
-                  ))}
+                  {evs.map((ev, ei) => {
+                    const past = isPast(day, h)
+                    return (
+                      <div
+                        key={ei}
+                        className={`cal-event ${past ? 'cal-event-past' : 'cal-event-upcoming'}`}
+                        style={past
+                          ? { borderLeft: `3px solid #334155`, cursor: 'pointer' }
+                          : { background: `${ev.color}22`, borderLeft: `3px solid ${ev.color}`, cursor: 'pointer' }
+                        }
+                        onClick={() => onSelect(ev.schedule)}
+                      >
+                        <span className="cal-event-name" style={{ color: past ? '#475569' : ev.color }}>
+                          {past ? '✓ ' : ''}{displayName(ev.schedule)}
+                        </span>
+                      </div>
+                    )
+                  })}
                 </div>
               )
             })}
@@ -208,14 +242,33 @@ function WeekCalendar({
 // ── Main page ─────────────────────────────────────────────────────────────────
 export function CalendarPage() {
   const { snapshot } = useApp()
-  const allSchedules = snapshot?.schedules ?? []
+  const [fileSchedules, setFileSchedules] = useState<Schedule[]>([])
+
+  useEffect(() => {
+    fetch('/api/schedules/list')
+      .then(r => r.json())
+      .then((data: Schedule[]) => Array.isArray(data) ? setFileSchedules(data) : null)
+      .catch(() => {})
+    const t = setInterval(() => {
+      fetch('/api/schedules/list')
+        .then(r => r.json())
+        .then((data: Schedule[]) => Array.isArray(data) ? setFileSchedules(data) : null)
+        .catch(() => {})
+    }, 30_000)
+    return () => clearInterval(t)
+  }, [])
+
+  const sseSchedules = snapshot?.schedules ?? []
+  const sseIds = new Set(sseSchedules.map(s => s.id))
+  const allSchedules = [...sseSchedules, ...fileSchedules.filter(s => !sseIds.has(s.id))]
   const schedules = allSchedules.filter(s => s.type !== 'trigger')
   const triggers  = allSchedules.filter(s => s.type === 'trigger')
   const [weekOffset, setWeekOffset] = useState(0)
   const [selected, setSelected] = useState<Schedule | null>(null)
 
   const weekStart = new Date()
-  weekStart.setDate(weekStart.getDate() - weekStart.getDay() + 1 + weekOffset * 7)
+  const todayDow = weekStart.getDay() || 7 // treat Sunday (0) as 7 so it stays in the current Mon-Sun week
+  weekStart.setDate(weekStart.getDate() - todayDow + 1 + weekOffset * 7)
   weekStart.setHours(0, 0, 0, 0)
   const weekEnd = new Date(weekStart)
   weekEnd.setDate(weekStart.getDate() + 6)
