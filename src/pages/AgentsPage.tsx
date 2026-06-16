@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Search, Play, Eye, Download, Star, RefreshCw, CheckCircle2 } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { AgentDetailPanel } from '../components/AgentDetailPanel'
@@ -112,6 +113,7 @@ function MarketplaceCard({ agent, onInstall, state }: {
 
 export function AgentsPage() {
   const { snapshot } = useApp()
+  const [searchParams, setSearchParams] = useSearchParams()
   const [tab, setTab] = useState<Tab>('installed')
   const [query, setQuery] = useState('')
   const [registry, setRegistry] = useState<RegistryAgent[]>([])
@@ -119,6 +121,7 @@ export function AgentsPage() {
   const [installing, setInstalling] = useState<Record<string, InstallState>>({})
   const [viewingAgent, setViewingAgent] = useState<{ agent: Agent; source: string } | null>(null)
   const [detailTab, setDetailTab] = useState<'info' | 'code'>('info')
+  const autoOpenDone = useRef(false)
 
   const agents = snapshot?.agents ?? []
 
@@ -152,6 +155,16 @@ export function AgentsPage() {
       setDetailTab('info')
     }).catch(() => {})
   }
+
+  // Auto-open agent from ?open= query param (e.g. linked from Extensions page)
+  useEffect(() => {
+    if (autoOpenDone.current || agents.length === 0) return
+    const openName = searchParams.get('open')
+    if (!openName) return
+    autoOpenDone.current = true
+    setSearchParams({}, { replace: true })
+    handleView(openName)
+  }, [agents, searchParams])
 
   async function handleRun(name: string) {
     await fetch('/api/run-agent', {

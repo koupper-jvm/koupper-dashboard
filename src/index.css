@@ -2579,3 +2579,39 @@ pre, code { font-family: var(--mono); }
   display: flex; align-items: flex-start; gap: 7px;
   font-size: 11px; color: var(--muted); margin-top: 8px; line-height: 1.5;
 }
+
+/* ── Extensions — agent pipeline chips ──────────────────────────────────── */
+
+.ext-pipeline {
+  display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap;
+}
+.ext-pipeline-label {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--muted); white-space: nowrap;
+}
+.ext-pipeline-flow { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.ext-pipeline-step { display: flex; align-items: center; gap: 5px; }
+.ext-pipeline-arrow { color: var(--muted); flex-shrink: 0; }
+
+.ext-agent-chip {
+  background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+  border-radius: 6px; padding: 3px 8px;
+  font-size: 11px; font-family: var(--mono); color: var(--accent);
+  cursor: pointer; transition: background 0.15s, border-color 0.15s;
+}
+.ext-agent-chip:hover {
+  background: rgba(0,242,254,0.1); border-color: rgba(0,242,254,0.3);
+}
+
+.ext-card-toggle-wrap {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 5px; flex-shrink: 0; padding-top: 2px;
+}
+.ext-toggle-label {
+  font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
+  color: var(--muted); white-space: nowrap;
+}
+.ext-card-on .ext-toggle-label { color: var(--accent); }
+
+.ext-required { color: #ff007a; }
+.ext-save-btn:disabled:not([title]) { opacity: 0.35; }

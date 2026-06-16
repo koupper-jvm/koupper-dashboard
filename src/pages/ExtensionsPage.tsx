@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
-import { Newspaper, Moon, Trash2, MessageCircle, Zap, ChevronDown, ChevronUp, AlertTriangle, Check, Loader } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Newspaper, Moon, Trash2, MessageCircle, Zap, AlertTriangle, Check, Loader, ArrowRight } from 'lucide-react'
 
 interface ExtensionConfig {
   time?: string
@@ -18,6 +19,7 @@ interface Extension {
   icon: string
   enabled: boolean
   config: ExtensionConfig
+  agentsList: string[]
   requires: string[]
   missingRequirements: string[]
 }
@@ -49,40 +51,44 @@ function RequirementBadge({ req, met }: { req: string; met: boolean }) {
   )
 }
 
+function AgentChip({ name, onClick }: { name: string; onClick: () => void }) {
+  return (
+    <button className="ext-agent-chip" onClick={onClick} title={`Ver ${name} en Agents`}>
+      {name}
+    </button>
+  )
+}
+
+function AgentPipeline({ agents, onAgentClick }: { agents: string[]; onAgentClick: (n: string) => void }) {
+  if (agents.length === 0) return null
+  return (
+    <div className="ext-pipeline">
+      <span className="ext-pipeline-label">Agentes</span>
+      <div className="ext-pipeline-flow">
+        {agents.map((a, i) => (
+          <span key={a} className="ext-pipeline-step">
+            <AgentChip name={a} onClick={() => onAgentClick(a)} />
+            {i < agents.length - 1 && <ArrowRight size={11} className="ext-pipeline-arrow" />}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function DigestConfig({ config, onChange }: { config: ExtensionConfig; onChange: (c: ExtensionConfig) => void }) {
   return (
     <div className="ext-config-fields">
-      <div className="ext-config-field">
-        <label>Horario</label>
-        <input
-          type="time"
-          className="ext-input"
-          value={config.time ?? '08:00'}
-          onChange={e => onChange({ ...config, time: e.target.value })}
-        />
-        <span className="ext-hint">Hora a la que se ejecuta cada día</span>
-      </div>
-      <div className="ext-config-field">
-        <label>Feeds RSS</label>
-        <textarea
-          className="ext-input ext-textarea"
-          placeholder="https://feeds.ejemplo.com/rss&#10;https://otra-fuente.com/feed"
-          value={config.RSS_FEEDS ?? ''}
-          onChange={e => onChange({ ...config, RSS_FEEDS: e.target.value })}
-          rows={3}
-        />
-        <span className="ext-hint">Una URL por línea (o separadas por coma)</span>
-      </div>
       <div className="ext-config-row-2">
         <div className="ext-config-field">
-          <label>Idioma</label>
-          <select
-            className="ext-input ext-select"
-            value={config.SUMMARIZER_LANG ?? 'es'}
-            onChange={e => onChange({ ...config, SUMMARIZER_LANG: e.target.value })}
-          >
-            {LANG_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
+          <label>Horario</label>
+          <input
+            type="time"
+            className="ext-input"
+            value={config.time ?? '08:00'}
+            onChange={e => onChange({ ...config, time: e.target.value })}
+          />
+          <span className="ext-hint">Hora de ejecución diaria</span>
         </div>
         <div className="ext-config-field">
           <label>Artículos en el mensaje</label>
@@ -93,7 +99,29 @@ function DigestConfig({ config, onChange }: { config: ExtensionConfig; onChange:
             value={config.NOTIFY_MAX_ARTICLES ?? '5'}
             onChange={e => onChange({ ...config, NOTIFY_MAX_ARTICLES: e.target.value })}
           />
+          <span className="ext-hint">Cuántos llegan a Telegram</span>
         </div>
+      </div>
+      <div className="ext-config-field">
+        <label>Feeds RSS <span className="ext-required">*</span></label>
+        <textarea
+          className="ext-input ext-textarea"
+          placeholder={'https://feeds.ejemplo.com/rss\nhttps://otra-fuente.com/feed'}
+          value={config.RSS_FEEDS ?? ''}
+          onChange={e => onChange({ ...config, RSS_FEEDS: e.target.value })}
+          rows={3}
+        />
+        <span className="ext-hint">Una URL por línea o separadas por coma</span>
+      </div>
+      <div className="ext-config-field">
+        <label>Idioma del resumen</label>
+        <select
+          className="ext-input ext-select"
+          value={config.SUMMARIZER_LANG ?? 'es'}
+          onChange={e => onChange({ ...config, SUMMARIZER_LANG: e.target.value })}
+        >
+          {LANG_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
       </div>
     </div>
   )
@@ -102,26 +130,28 @@ function DigestConfig({ config, onChange }: { config: ExtensionConfig; onChange:
 function CleanerConfig({ config, onChange }: { config: ExtensionConfig; onChange: (c: ExtensionConfig) => void }) {
   return (
     <div className="ext-config-fields">
-      <div className="ext-config-field">
-        <label>Horario</label>
-        <input
-          type="time"
-          className="ext-input"
-          value={config.time ?? '03:00'}
-          onChange={e => onChange({ ...config, time: e.target.value })}
-        />
-        <span className="ext-hint">Recomendado: madrugada para no interferir con jobs</span>
-      </div>
-      <div className="ext-config-field">
-        <label>Días de retención</label>
-        <input
-          type="number"
-          className="ext-input"
-          min={1} max={90}
-          value={config.CLEANUP_DAYS ?? '7'}
-          onChange={e => onChange({ ...config, CLEANUP_DAYS: e.target.value })}
-        />
-        <span className="ext-hint">Borra logs y jobs completados/fallidos con más de N días</span>
+      <div className="ext-config-row-2">
+        <div className="ext-config-field">
+          <label>Horario</label>
+          <input
+            type="time"
+            className="ext-input"
+            value={config.time ?? '03:00'}
+            onChange={e => onChange({ ...config, time: e.target.value })}
+          />
+          <span className="ext-hint">Recomendado: madrugada</span>
+        </div>
+        <div className="ext-config-field">
+          <label>Días de retención</label>
+          <input
+            type="number"
+            className="ext-input"
+            min={1} max={90}
+            value={config.CLEANUP_DAYS ?? '7'}
+            onChange={e => onChange({ ...config, CLEANUP_DAYS: e.target.value })}
+          />
+          <span className="ext-hint">Borra artefactos más viejos que N días</span>
+        </div>
       </div>
     </div>
   )
@@ -132,26 +162,31 @@ function ExtensionCard({
   hasTelegram,
   hasLlm,
   onSave,
+  onAgentClick,
 }: {
   ext: Extension
   hasTelegram: boolean
   hasLlm: boolean
   onSave: (id: string, enabled: boolean, config: ExtensionConfig) => Promise<void>
+  onAgentClick: (name: string) => void
 }) {
-  const [expanded, setExpanded]   = useState(false)
-  const [enabled, setEnabled]     = useState(ext.enabled)
-  const [config, setConfig]       = useState<ExtensionConfig>(ext.config)
-  const [saving, setSaving]       = useState(false)
-  const [saved, setSaved]         = useState(false)
-  const [dirty, setDirty]         = useState(false)
+  const [enabled, setEnabled] = useState(ext.enabled)
+  const [config, setConfig]   = useState<ExtensionConfig>(ext.config)
+  const [saving, setSaving]   = useState(false)
+  const [saved, setSaved]     = useState(false)
+  const [dirty, setDirty]     = useState(false)
 
   const Icon = ICONS[ext.icon] ?? Newspaper
 
+  const metReqs = ext.requires.map(r => ({
+    req: r,
+    met: r === 'telegram' ? hasTelegram : r === 'llm' ? hasLlm : true,
+  }))
+  const canEnable = metReqs.every(r => r.met)
+
   function handleToggle() {
-    const next = !enabled
-    setEnabled(next)
+    setEnabled(v => !v)
     setDirty(true)
-    if (!expanded && next) setExpanded(true)
   }
 
   function handleConfigChange(c: ExtensionConfig) {
@@ -172,16 +207,10 @@ function ExtensionCard({
     }
   }
 
-  const metReqs = ext.requires.map(r => ({
-    req: r,
-    met: r === 'telegram' ? hasTelegram : r === 'llm' ? hasLlm : true,
-  }))
-  const canEnable = metReqs.every(r => r.met)
-
   return (
-    <div className={`ext-card ${enabled ? 'ext-card-on' : ''} ${expanded ? 'ext-card-expanded' : ''}`}>
+    <div className={`ext-card ${enabled ? 'ext-card-on' : ''}`}>
       {/* Header */}
-      <div className="ext-card-header" onClick={() => setExpanded(v => !v)}>
+      <div className="ext-card-header">
         <div className="ext-card-icon-wrap">
           <Icon size={20} strokeWidth={1.8} />
         </div>
@@ -189,6 +218,9 @@ function ExtensionCard({
         <div className="ext-card-info">
           <div className="ext-card-name">{ext.name}</div>
           <div className="ext-card-desc">{ext.description}</div>
+
+          <AgentPipeline agents={ext.agentsList} onAgentClick={onAgentClick} />
+
           {ext.requires.length > 0 && (
             <div className="ext-req-badges">
               {metReqs.map(({ req, met }) => (
@@ -198,54 +230,57 @@ function ExtensionCard({
           )}
         </div>
 
-        <div className="ext-card-actions" onClick={e => e.stopPropagation()}>
+        <div className="ext-card-toggle-wrap">
+          <span className="ext-toggle-label">{enabled ? 'Activa' : 'Inactiva'}</span>
           <button
             className={`ext-toggle ${enabled ? 'ext-toggle-on' : ''}`}
             disabled={!canEnable && !enabled}
-            title={!canEnable && !enabled ? 'Configura los requisitos primero' : undefined}
+            title={!canEnable && !enabled ? 'Configura los requisitos primero en Setup' : undefined}
             onClick={handleToggle}
           >
             <span className="ext-toggle-knob" />
           </button>
-          <button className="ext-expand-btn" onClick={() => setExpanded(v => !v)}>
-            {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          </button>
         </div>
       </div>
 
-      {/* Expanded config */}
-      {expanded && (
-        <div className="ext-card-body">
-          {!canEnable && (
-            <div className="ext-warning">
-              <AlertTriangle size={14} />
-              <span>
-                Configura {metReqs.filter(r => !r.met).map(r => r.req === 'telegram' ? 'Telegram' : 'un LLM').join(' y ')} primero en <a href="/setup">Setup</a>.
-              </span>
-            </div>
-          )}
+      {/* Config form — always visible */}
+      <div className="ext-card-body">
+        {!canEnable && (
+          <div className="ext-warning">
+            <AlertTriangle size={14} />
+            <span>
+              Configura {metReqs.filter(r => !r.met).map(r => r.req === 'telegram' ? 'Telegram' : 'un LLM').join(' y ')} primero en <a href="/setup">Setup</a>.
+            </span>
+          </div>
+        )}
 
-          {(ext.id === 'morning-digest' || ext.id === 'evening-digest') && (
-            <DigestConfig config={config} onChange={handleConfigChange} />
-          )}
-          {ext.id === 'nightly-cleanup' && (
-            <CleanerConfig config={config} onChange={handleConfigChange} />
-          )}
+        {(ext.id === 'morning-digest' || ext.id === 'evening-digest') && (
+          <DigestConfig config={config} onChange={handleConfigChange} />
+        )}
+        {ext.id === 'nightly-cleanup' && (
+          <CleanerConfig config={config} onChange={handleConfigChange} />
+        )}
 
-          {dirty && (
-            <div className="ext-card-footer">
-              <button className="ext-save-btn" disabled={saving} onClick={handleSave}>
-                {saving ? <><Loader size={13} className="spin" /> Guardando…</> : saved ? <><Check size={13} /> Guardado</> : 'Guardar cambios'}
-              </button>
-            </div>
-          )}
+        <div className="ext-card-footer">
+          <button
+            className="ext-save-btn"
+            disabled={saving || !dirty}
+            onClick={handleSave}
+          >
+            {saving
+              ? <><Loader size={13} className="spin" /> Guardando…</>
+              : saved
+              ? <><Check size={13} /> Guardado</>
+              : 'Guardar cambios'}
+          </button>
         </div>
-      )}
+      </div>
     </div>
   )
 }
 
 export function ExtensionsPage() {
+  const navigate = useNavigate()
   const [data, setData]       = useState<ExtensionsData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError]     = useState('')
@@ -271,12 +306,16 @@ export function ExtensionsPage() {
     load()
   }
 
+  function handleAgentClick(name: string) {
+    navigate(`/agents?open=${encodeURIComponent(name)}`)
+  }
+
   return (
     <div className="page-content">
       <div className="page-header">
         <h1 className="page-title">Extensions</h1>
         <p className="page-subtitle">
-          Activa y configura las funciones de CORTEX. Cada extensión corre automáticamente según el horario que definas.
+          Activa y configura las funciones automáticas de CORTEX. Los cambios de horario se aplican en el siguiente ciclo de HeartbeatAgent (máx. 60 seg).
         </p>
       </div>
 
@@ -313,7 +352,7 @@ export function ExtensionsPage() {
             {data.extensions.filter(e => e.id.includes('digest')).map(ext => (
               <ExtensionCard key={ext.id} ext={ext}
                 hasTelegram={data.hasTelegram} hasLlm={data.hasLlm}
-                onSave={handleSave} />
+                onSave={handleSave} onAgentClick={handleAgentClick} />
             ))}
           </div>
 
@@ -324,13 +363,13 @@ export function ExtensionsPage() {
             {data.extensions.filter(e => !e.id.includes('digest')).map(ext => (
               <ExtensionCard key={ext.id} ext={ext}
                 hasTelegram={data.hasTelegram} hasLlm={data.hasLlm}
-                onSave={handleSave} />
+                onSave={handleSave} onAgentClick={handleAgentClick} />
             ))}
           </div>
 
           <div className="ext-footer-note">
             <MessageCircle size={12} />
-            Los cambios de horario se aplican en el siguiente ciclo de HeartbeatAgent (máx. 60 seg). Los cambios de variables de entorno requieren reiniciar CORTEX.
+            Los cambios de variables de entorno (feeds, idioma) requieren reiniciar CORTEX para aplicarse a jobs ya en cola.
           </div>
         </>
       )}
