@@ -35,7 +35,8 @@ import { NodesPage }     from './pages/NodesPage'
 import { CalendarPage }  from './pages/CalendarPage'
 import { LogsPage }      from './pages/LogsPage'
 import { ProvidersPage } from './pages/ProvidersPage'
-import { SetupPage }     from './pages/SetupPage'
+import { SetupPage }       from './pages/SetupPage'
+import { ExtensionsPage }  from './pages/ExtensionsPage'
 import './index.css'
 
 function Shell() {
@@ -100,7 +101,8 @@ function Shell() {
               <Route path="/providers" element={<ProvidersPage />} />
               <Route path="/calendar"  element={<CalendarPage />} />
               <Route path="/logs"     element={<LogsPage />} />
-              <Route path="/setup"    element={<SetupPage />} />
+              <Route path="/setup"       element={<SetupPage />} />
+              <Route path="/extensions" element={<ExtensionsPage />} />
             </Routes>
           </ErrorBoundary>
         </div>
