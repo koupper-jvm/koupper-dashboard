@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Newspaper, Moon, Trash2, MessageCircle, Zap, AlertTriangle, Check, Loader, ArrowRight } from 'lucide-react'
+import { Newspaper, Moon, Trash2, MessageCircle, Zap, AlertTriangle, Check, Loader, ArrowRight, ChevronDown } from 'lucide-react'
 
 interface ExtensionConfig {
   time?: string
@@ -170,6 +170,18 @@ function ExtensionCard({
   onSave: (id: string, enabled: boolean, config: ExtensionConfig) => Promise<void>
   onAgentClick: (name: string) => void
 }) {
+  const [open, setOpen] = useState(() => {
+    const v = localStorage.getItem(`ext-open-${ext.id}`)
+    return v === null ? false : v === 'true'
+  })
+
+  function toggleOpen() {
+    setOpen(prev => {
+      const next = !prev
+      localStorage.setItem(`ext-open-${ext.id}`, String(next))
+      return next
+    })
+  }
   const [enabled, setEnabled] = useState(ext.enabled)
   const [config, setConfig]   = useState<ExtensionConfig>(ext.config)
   const [saving, setSaving]   = useState(false)
@@ -209,8 +221,8 @@ function ExtensionCard({
 
   return (
     <div className={`ext-card ${enabled ? 'ext-card-on' : ''}`}>
-      {/* Header */}
-      <div className="ext-card-header">
+      {/* Header — click to fold/unfold */}
+      <div className="ext-card-header" onClick={toggleOpen}>
         <div className="ext-card-icon-wrap">
           <Icon size={20} strokeWidth={1.8} />
         </div>
@@ -230,7 +242,7 @@ function ExtensionCard({
           )}
         </div>
 
-        <div className="ext-card-toggle-wrap">
+        <div className="ext-card-toggle-wrap" onClick={e => e.stopPropagation()}>
           <span className="ext-toggle-label">{enabled ? 'Activa' : 'Inactiva'}</span>
           <button
             className={`ext-toggle ${enabled ? 'ext-toggle-on' : ''}`}
@@ -241,10 +253,15 @@ function ExtensionCard({
             <span className="ext-toggle-knob" />
           </button>
         </div>
+
+        <ChevronDown
+          size={15}
+          className={`ext-card-chevron ${open ? 'ext-card-chevron-open' : ''}`}
+        />
       </div>
 
-      {/* Config form — always visible */}
-      <div className="ext-card-body">
+      {/* Config form */}
+      <div className={`ext-card-body${open ? '' : ' ext-card-body-collapsed'}`} onClick={e => e.stopPropagation()}>
         {!canEnable && (
           <div className="ext-warning">
             <AlertTriangle size={14} />
@@ -311,13 +328,13 @@ export function ExtensionsPage() {
   }
 
   return (
-    <div className="page-content">
+    <div className="page">
       <div className="page-header">
         <h1 className="page-title">Extensions</h1>
-        <p className="page-subtitle">
-          Activa y configura las funciones automáticas de CORTEX. Los cambios de horario se aplican en el siguiente ciclo de HeartbeatAgent (máx. 60 seg).
-        </p>
       </div>
+      <p className="page-desc">
+        Activa y configura las funciones automáticas de CORTEX. Los cambios de horario se aplican en el siguiente ciclo de HeartbeatAgent (máx. 60 seg).
+      </p>
 
       {loading && (
         <div className="ext-loading">
