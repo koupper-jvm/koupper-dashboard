@@ -2,7 +2,7 @@ import { NavLink } from 'react-router-dom'
 import {
   LayoutDashboard, BriefcaseBusiness, Bot, Network,
   CalendarDays, Terminal, MessageSquareCode, ChevronLeft, ChevronRight,
-  Cpu, Settings, Puzzle,
+  Cpu, Settings, Puzzle, BrainCircuit,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useApp } from '../context/AppContext'
@@ -13,6 +13,7 @@ const NAV = [
   { to: '/jobs',        icon: BriefcaseBusiness, label: 'Jobs'        },
   { to: '/agents',      icon: Bot,               label: 'Agents'      },
   { to: '/extensions',  icon: Puzzle,            label: 'Extensions'  },
+  { to: '/brain',       icon: BrainCircuit,      label: 'Brain'       },
   { to: '/nodes',       icon: Network,           label: 'Nodes'       },
   { to: '/providers',   icon: Cpu,               label: 'Providers'   },
   { to: '/calendar',    icon: CalendarDays,      label: 'Calendar'    },
