@@ -37,7 +37,7 @@ import { LogsPage }      from './pages/LogsPage'
 import { ProvidersPage } from './pages/ProvidersPage'
 import { SetupPage }       from './pages/SetupPage'
 import { ExtensionsPage }  from './pages/ExtensionsPage'
-import { BrainPage }       from './pages/BrainPage'
+import BrainGraph from './pages/BrainPage'
 import './index.css'
 
 function Shell() {
@@ -104,7 +104,7 @@ function Shell() {
               <Route path="/logs"     element={<LogsPage />} />
               <Route path="/setup"       element={<SetupPage />} />
               <Route path="/extensions" element={<ExtensionsPage />} />
-              <Route path="/brain"      element={<BrainPage />} />
+              <Route path="/brain"      element={<BrainGraph />} />
             </Routes>
           </ErrorBoundary>
         </div>

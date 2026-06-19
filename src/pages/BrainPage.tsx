@@ -58,14 +58,14 @@ export default function BrainGraph() {
     if (!containerRef.current || data.nodes.length === 0) return
 
     const container = containerRef.current
-    const w = container.clientWidth
-    const h = container.clientHeight
 
     if (!graphRef.current) {
-      const graph = new ForceGraph3D(container)
-        .width(w).height(h)
-        .backgroundColor('#0a0a1a')
-        .nodeLabel((n: any) => `${n.label}\n${n.chunks} chunks · ${n.collection}`)
+      // ForceGraph3D is a factory: ForceGraph3D() returns fn(element) -> graph
+      const g = (ForceGraph3D as any)()(container) as any
+      g.graphData({ nodes: [], links: [] })
+
+      // Configure graph
+      g.nodeLabel((n: any) => `${n.label || ''}\n${n.chunks || 0} chunks · ${n.collection || ''}`)
         .nodeColor((n: any) => n.color || '#94a3b8')
         .nodeVal((n: any) => Math.min(8, 3 + (n.chunks || 1) * 0.5))
         .linkWidth((l: any) => (l.weight || 0.3) * 2)
@@ -75,50 +75,36 @@ export default function BrainGraph() {
         .linkDirectionalParticleColor(() => '#6366f1')
         .linkDirectionalParticleSpeed(0.006)
         .onNodeClick((n: any) => setSelectedNode(n as GraphNode))
-        .nodeThreeObject((n: any) => {
-          const group = new THREE.Group()
-          const geo = new THREE.SphereGeometry(1, 16, 16)
-          const mat = new THREE.MeshPhongMaterial({
-            color: n.color || '#94a3b8',
-            emissive: new THREE.Color(n.color || '#94a3b8'),
-            emissiveIntensity: 0.4,
-            shininess: 30,
-          })
-          const sphere = new THREE.Mesh(geo, mat)
-          group.add(sphere)
-          return group
-        })
 
-      // Ambient + directional lights
+      // Lights
+      const scene = g.scene()
       const ambLight = new THREE.AmbientLight(0x404060, 1.2)
-      graph.scene().add(ambLight)
+      scene.add(ambLight)
       const dirLight = new THREE.DirectionalLight(0xffffff, 0.8)
       dirLight.position.set(10, 20, 15)
-      graph.scene().add(dirLight)
+      scene.add(dirLight)
 
-      graphRef.current = graph
+      graphRef.current = g
     }
 
-    const gData = {
-      nodes: data.nodes.map(n => ({ ...n })),
-      links: data.edges.map(e => ({
+    const graph = graphRef.current
+    graph.graphData({
+      nodes: data.nodes.map((n: any) => ({ ...n })),
+      links: data.edges.map((e: any) => ({
         source: e.source,
         target: e.target,
         weight: e.weight,
       })),
-    }
+    })
 
-    const graph = graphRef.current
-    graph.graphData(gData)
-
-    // Auto-rotate slowly
     const dist = 200
     graph.cameraPosition({ x: dist * 0.6, y: dist * 0.3, z: dist })
 
     const handleResize = () => {
-      if (containerRef.current) {
-        graph.width(containerRef.current.clientWidth)
-        graph.height(containerRef.current.clientHeight)
+      if (containerRef.current && graphRef.current) {
+        const cam = graphRef.current.camera()
+        cam.aspect = containerRef.current.clientWidth / containerRef.current.clientHeight
+        cam.updateProjectionMatrix()
       }
     }
     window.addEventListener('resize', handleResize)
