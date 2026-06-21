@@ -148,6 +148,7 @@ function InputView({ input }: { input: unknown }) {
 }
 
 // Parse Kotlin data class toString() format: "ClassName(key=value, key2=[a, b])"
+// Handles nested classes and arrays. Strings with commas are preserved intact.
 function parseKotlinDataClass(str: string): Record<string, unknown> | null {
   const match = str.match(/^(\w+)\(([\s\S]*)\)$/)
   if (!match) return null
@@ -158,9 +159,16 @@ function parseKotlinDataClass(str: string): Record<string, unknown> | null {
     const ch = content[i]
     if (ch === '[' || ch === '(') depth++
     else if (ch === ']' || ch === ')') depth--
-    if (parsingKey && ch === '=') { key = current.trim(); current = ''; parsingKey = false }
+    if (parsingKey && depth === 0 && ch === '=') { key = current.trim(); current = ''; parsingKey = false }
     else if (!parsingKey && depth === 0 && ch === ',' && content[i + 1] === ' ') {
-      result[key] = parseKotlinValue(current.trim()); current = ''; key = ''; parsingKey = true; i++
+      // Check if next token looks like a key (followed by =) or is a value continuation
+      const after = content.slice(i + 2)
+      const nextIsKey = /^\w+\s*=/.test(after)
+      if (nextIsKey) {
+        result[key] = parseKotlinValue(current.trim()); current = ''; key = ''; parsingKey = true; i++
+      } else {
+        current += ch // comma is part of a string value
+      }
     } else { current += ch }
   }
   if (key) result[key] = parseKotlinValue(current.trim())
