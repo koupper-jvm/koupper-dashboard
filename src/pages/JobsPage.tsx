@@ -171,10 +171,30 @@ function parseKotlinValue(str: string): unknown {
   if (str === 'null') return null
   if (str === 'true') return true
   if (str === 'false') return false
+  
+  // Try nested data class first: ClassName(key=val, key=Class2(...))
+  const nested = parseKotlinDataClass(str)
+  if (nested) return nested
+  
+  // Array: need parenthesis-aware split
   if (str.startsWith('[') && str.endsWith(']')) {
     const inner = str.slice(1, -1).trim()
-    return inner ? inner.split(', ').map(s => parseKotlinValue(s.trim())) : []
+    if (!inner) return []
+    // Split by ', ' but respect nested brackets/parens
+    const items: string[] = []
+    let depth = 0, start = 0
+    for (let i = 0; i < inner.length; i++) {
+      const ch = inner[i]
+      if (ch === '[' || ch === '(') depth++
+      else if (ch === ']' || ch === ')') depth--
+      else if (depth === 0 && ch === ',' && inner[i + 1] === ' ') {
+        items.push(inner.slice(start, i).trim()); start = i + 2; i++
+      }
+    }
+    items.push(inner.slice(start).trim())
+    return items.map(s => parseKotlinValue(s))
   }
+  
   const n = Number(str); if (!isNaN(n) && str !== '') return n
   return str
 }
