@@ -41,8 +41,6 @@ interface ChatProvider {
   enabled: boolean
 }
 
-const IDLE_RESET_MS = 8 * 60 * 60 * 1000 // 8 hours
-
 interface ChatSession {
   id: string
   title: string
@@ -56,10 +54,6 @@ interface Props {
   onSpeak?: (text: string) => void
   onStop?:  () => void
 }
-
-const SESSIONS_KEY = 'cortex-chat-sessions'
-const ACTIVE_KEY   = 'cortex-active-session'
-const PENDING_KEY  = 'cortex-chat-pending'
 
 function loadSessions(): ChatSession[] { return [] }
 function saveSessions(_sessions: ChatSession[]) { /* no localStorage persistence */ }
