@@ -7,138 +7,36 @@ export interface VoiceHandle {
 
 interface Props { greeting?: string }
 
-interface Particle {
-  angle: number; radius: number; speed: number; size: number; opacity: number; hue: number
-}
-
 export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ greeting }, ref) {
+  const [playing, setPlaying]   = useState(false)
   const [ready, setReady]       = useState(false)
   const [unlocked, setUnlocked] = useState(false)
-  const [playing, setPlaying]   = useState(false)
-  const [energy, setEnergy]     = useState(0)
+  const [levels, setLevels]     = useState<number[]>([2,3,2,4,2,6,4,3,6,8,7,5,8,6,5,7,4,6,3,4])
 
-  const canvasRef     = useRef<HTMLCanvasElement>(null)
-  const particlesRef  = useRef<Particle[]>([])
-  const animRef       = useRef<number>(0)
-  const analyserRef   = useRef<AnalyserNode | null>(null)
-  const ctxRef        = useRef<AudioContext | null>(null)
-  const audioRef      = useRef<HTMLAudioElement | null>(null)
-  const abortRef      = useRef<AbortController | null>(null)
-  const pendingRef    = useRef<string | null>(null)
+  const analyserRef  = useRef<AnalyserNode | null>(null)
+  const ctxRef       = useRef<AudioContext | null>(null)
+  const audioRef     = useRef<HTMLAudioElement | null>(null)
+  const abortRef     = useRef<AbortController | null>(null)
+  const pendingRef   = useRef<string | null>(null)
   const lastSpokenRef = useRef<string | null>(null)
-  const unlockingRef  = useRef(false)
+  const unlockingRef = useRef(false)
 
-  // Init particles — start immediately at visible positions
+  // Audio visualizer
   useEffect(() => {
-    const particles: Particle[] = []
-    for (let i = 0; i < 36; i++) {
-      particles.push({
-        angle: (i / 36) * Math.PI * 2 + (Math.random() - 0.5) * 0.5,
-        radius: 8 + (i % 3) * 6 + Math.random() * 6,
-        speed: 0.4 + Math.random() * 1.2,
-        size: 1.5 + Math.random() * 2.2,
-        opacity: 0.4 + Math.random() * 0.5,
-        hue: [260, 280, 300, 320, 200, 180][i % 6] + Math.random() * 20,
-      })
+    if (!playing || !analyserRef.current) { 
+      setLevels([2,3,2,4,2,6,4,3,6,8,7,5,8,6,5,7,4,6,3,4])
+      return 
     }
-    particlesRef.current = particles
-    // Force initial render
-    const canvas = canvasRef.current
-    if (canvas) {
-      const ctx = canvas.getContext('2d')
-      if (ctx) {
-        const dpr = window.devicePixelRatio || 1
-        canvas.width = 52 * dpr; canvas.height = 44 * dpr
-        canvas.style.width = '52px'; canvas.style.height = '44px'
-        ctx.scale(dpr, dpr)
-      }
-    }
-  }, [])
-
-  // Canvas animation loop
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx2d = canvas.getContext('2d')
-    if (!ctx2d) return
-
-    const dpr = window.devicePixelRatio || 1
-    const w = 52; const h = 44
-    canvas.width = w * dpr; canvas.height = h * dpr
-    canvas.style.width = `${w}px`; canvas.style.height = `${h}px`
-    ctx2d.scale(dpr, dpr)
-
-    let frame: number
-    let t = 0
-    function draw() {
-      ctx2d!.clearRect(0, 0, w, h)
-      const cx = w / 2; const cy = h / 2
-      t += 0.016
-
-      // Energy-driven parameters
-      const e = playing ? energy : 0
-      const baseRadius = 7 + e * 6
-      const glowSpread = 4 + e * 10
-
-      // Glow under orb
-      const glow = ctx2d!.createRadialGradient(cx, cy, baseRadius * 0.4, cx, cy, baseRadius + glowSpread)
-      glow.addColorStop(0, `rgba(129,140,248,${0.7 + e * 0.3})`)
-      glow.addColorStop(0.4, `rgba(99,102,241,${0.4 + e * 0.4})`)
-      glow.addColorStop(1, 'rgba(79,70,229,0)')
-      ctx2d!.fillStyle = glow
-      ctx2d!.beginPath(); ctx2d!.arc(cx, cy, baseRadius + glowSpread, 0, Math.PI * 2); ctx2d!.fill()
-
-      // Core orb
-      const core = ctx2d!.createRadialGradient(cx - 1, cy - 2, 0, cx, cy, baseRadius)
-      core.addColorStop(0, '#e0e7ff')
-      core.addColorStop(0.3, `hsl(239, 84%, ${60 + e * 20}%)`)
-      core.addColorStop(1, '#3730a3')
-      ctx2d!.fillStyle = core
-      ctx2d!.beginPath(); ctx2d!.arc(cx, cy, baseRadius, 0, Math.PI * 2); ctx2d!.fill()
-
-      // Particles
-      for (const p of particlesRef.current) {
-        p.angle += p.speed * 0.02 * (1 + e * 3)
-        const r = p.radius + e * 12 * Math.sin(p.angle * 3 + t * 2)
-        const x = cx + Math.cos(p.angle) * r
-        const y = cy + Math.sin(p.angle) * r * 0.7
-
-        const alpha = p.opacity * (0.35 + e * 0.65)
-        const h = p.hue + e * 20
-        ctx2d!.fillStyle = `hsla(${h}, 85%, ${58 + e * 20}%, ${alpha})`
-        ctx2d!.shadowColor = `hsla(${h}, 90%, 65%, ${alpha * 0.9})`
-        ctx2d!.shadowBlur = p.size * 2
-        ctx2d!.beginPath(); ctx2d!.arc(x, y, p.size, 0, Math.PI * 2); ctx2d!.fill()
-        ctx2d!.shadowBlur = 0
-      }
-
-      // Energy wave ring
-      if (playing && e > 0.08) {
-        const waveR = baseRadius + 5 + Math.sin(t * 5) * 4
-        ctx2d!.strokeStyle = `rgba(167,139,250,${0.2 + e * 0.4})`
-        ctx2d!.lineWidth = 1.8
-        ctx2d!.setLineDash([4, 4])
-        ctx2d!.lineDashOffset = -t * 30
-        ctx2d!.beginPath(); ctx2d!.arc(cx, cy, waveR, 0, Math.PI * 2); ctx2d!.stroke()
-        ctx2d!.setLineDash([])
-      }
-
-      frame = requestAnimationFrame(draw)
-    }
-    frame = requestAnimationFrame(draw)
-    animRef.current = frame
-    return () => cancelAnimationFrame(frame)
-  }, [playing, energy])
-
-  // Audio energy
-  useEffect(() => {
-    if (!playing || !analyserRef.current) return
     let frame: number
     function read() {
       if (!analyserRef.current) return
       const data = new Uint8Array(analyserRef.current.frequencyBinCount)
       analyserRef.current.getByteFrequencyData(data)
-      setEnergy(data.reduce((s, v) => s + v, 0) / data.length / 255)
+      const step = Math.floor(data.length / 20)
+      setLevels(Array.from({ length: 20 }, (_, i) => {
+        const v = data[Math.min(i * step, data.length - 1)] / 255
+        return 1 + v * 20
+      }))
       frame = requestAnimationFrame(read)
     }
     frame = requestAnimationFrame(read)
@@ -153,16 +51,13 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
   const stopAll = useCallback(() => {
     abortRef.current?.abort()
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null }
-    cancelAnimationFrame(animRef.current)
-    setPlaying(false); setEnergy(0)
+    setPlaying(false)
   }, [])
 
   async function playText(ctx: AudioContext, text: string) {
     lastSpokenRef.current = text
-    abortRef.current?.abort()
+    stopAll()
     abortRef.current = new AbortController()
-    if (audioRef.current) { audioRef.current.pause(); audioRef.current = null }
-    setPlaying(false); setEnergy(0)
 
     try {
       const res = await fetch('/api/voice', {
@@ -187,28 +82,27 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
         if (abortRef.current?.signal.aborted) return
         const source = ctx.createMediaElementSource(audio)
         const analyser = ctx.createAnalyser()
-        analyser.fftSize = 128; analyser.smoothingTimeConstant = 0.8
+        analyser.fftSize = 64; analyser.smoothingTimeConstant = 0.85
         source.connect(analyser); analyser.connect(ctx.destination)
         analyserRef.current = analyser
         setPlaying(true)
         audio.play().catch(e => console.warn('[VoiceWave]', e))
       }
-      audio.onended = () => { URL.revokeObjectURL(blobUrl); stopAll() }
-      audio.onerror = () => { console.warn('[VoiceWave] error:', audio.error?.message); URL.revokeObjectURL(blobUrl); stopAll() }
+      audio.onended = () => { URL.revokeObjectURL(blobUrl); setPlaying(false) }
+      audio.onerror = () => { URL.revokeObjectURL(blobUrl); setPlaying(false) }
       audio.src = blobUrl; audio.load()
     } catch (e: unknown) {
       if ((e as { name?: string })?.name !== 'AbortError') console.warn('[VoiceWave]', e)
-      stopAll()
+      setPlaying(false)
     }
   }
 
   const speak = useCallback((text: string) => {
-    if (!ready) return
-    if (!unlocked || !ctxRef.current) { pendingRef.current = text; return }
+    if (!ready || !unlocked || !ctxRef.current) { pendingRef.current = text; return }
     playText(ctxRef.current, text)
   }, [ready, unlocked])
 
-  const stop = useCallback(() => stopAll(), [])
+  const stop = useCallback(() => stopAll(), [stopAll])
   useImperativeHandle(ref, () => ({ speak, stop }), [speak, stop])
 
   useEffect(() => {
@@ -229,28 +123,33 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
     return () => { document.removeEventListener('click', unlock); document.removeEventListener('keydown', unlock) }
   }, [unlocked, ready, greeting])
 
-  useEffect(() => {
-    if (unlocked && ctxRef.current && pendingRef.current) {
-      const text = pendingRef.current; pendingRef.current = null
-      playText(ctxRef.current, text)
-    }
-  }, [unlocked])
+  useEffect(() => { if (unlocked && ctxRef.current && pendingRef.current) { const t = pendingRef.current; pendingRef.current = null; playText(ctxRef.current, t) } }, [unlocked])
+  useEffect(() => () => { abortRef.current?.abort(); ctxRef.current?.close() }, [])
 
-  useEffect(() => () => { abortRef.current?.abort(); cancelAnimationFrame(animRef.current); ctxRef.current?.close() }, [])
-
-  if (!ready) return null
+  const maxLvl = Math.max(...levels, 1)
 
   return (
-    <canvas
-      ref={canvasRef}
-      className={`voice-canvas${playing ? ' playing' : ''}${!unlocked ? ' needs-click' : ''}`}
+    <div
+      className={`voice-eq${playing ? ' playing' : ''}${!unlocked ? ' needs-click' : ''}`}
       title={unlocked ? (playing ? 'Playing...' : 'Replay last response') : 'Click anywhere to activate voice'}
-      onClick={() => {
-        if (unlocked && ctxRef.current) {
-          const text = lastSpokenRef.current ?? greeting
-          if (text) playText(ctxRef.current, text)
-        }
-      }}
-    />
+      onClick={() => { if (unlocked && ctxRef.current) { const t = lastSpokenRef.current ?? greeting; if (t) playText(ctxRef.current, t) } }}
+    >
+      {levels.map((h, i) => (
+        <div
+          key={i}
+          className="voice-eq-bar"
+          style={{
+            height: `${h}px`,
+            opacity: playing ? 0.5 + (h / maxLvl) * 0.5 : 0.3,
+            background: playing
+              ? `hsl(${250 + i * 3}, 85%, ${40 + (h / maxLvl) * 30}%)`
+              : undefined,
+            boxShadow: playing
+              ? `0 0 ${2 + (h / maxLvl) * 6}px hsl(${250 + i * 3}, 85%, 55%)`
+              : 'none',
+          }}
+        />
+      ))}
+    </div>
   )
 })

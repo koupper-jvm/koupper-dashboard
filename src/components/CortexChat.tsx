@@ -547,7 +547,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
                       className="chat-replay-btn"
                       title={voiceMuted ? 'Voz silenciada' : 'Reproducir audio'}
                       onClick={() => {
-                        const t = stripMd(m.text).slice(0, 1200)
+                        const t = stripMd(m.text)
                         if (t) speak(t)
                       }}
                     >{voiceMuted ? '🔇' : '🔊'}</button>

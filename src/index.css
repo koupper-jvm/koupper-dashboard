@@ -1707,15 +1707,29 @@ pre, code { font-family: var(--mono); }
 }
 .rj-children { margin-left: 18px; }
 
-/* ── VoiceWave (particles) ──────────────────────────────────────────────── */
-.voice-canvas {
-  width: 52px; height: 44px;
-  cursor: pointer; flex-shrink: 0;
-  opacity: 0.85; transition: opacity 0.3s;
-  border-radius: 50%;
+/* ── VoiceWave (EQ bars) ────────────────────────────────────────────────── */
+.voice-eq {
+  display: flex; align-items: flex-end; gap: 2px;
+  height: 28px; cursor: pointer; flex-shrink: 0;
+  padding: 0 2px;
 }
-.voice-canvas:hover { opacity: 1; }
-.voice-canvas.needs-click { opacity: 0.9; }
+.voice-eq-bar {
+  width: 3px; border-radius: 2px;
+  background: linear-gradient(180deg, rgba(129,140,248,0.6), rgba(99,102,241,0.25));
+  transition: height 0.08s ease, opacity 0.15s, background 0.15s, box-shadow 0.15s;
+  min-height: 2px;
+}
+.voice-eq:not(.playing) .voice-eq-bar {
+  animation: eq-idle 2.5s ease-in-out infinite;
+}
+.voice-eq:not(.playing) .voice-eq-bar:nth-child(odd)  { animation-delay: 0.1s; }
+.voice-eq:not(.playing) .voice-eq-bar:nth-child(3n)   { animation-delay: 0.2s; }
+.voice-eq:not(.playing) .voice-eq-bar:nth-child(5n)   { animation-delay: 0.3s; }
+@keyframes eq-idle {
+  0%, 100% { height: 2px; opacity: 0.25; }
+  50%      { height: 7px; opacity: 0.5;  }
+}
+.voice-eq.needs-click .voice-eq-bar { opacity: 0.2; }
 
 /* ── Agent detail panel ────────────────────────────────────────────────── */
 .agent-detail-panel {
