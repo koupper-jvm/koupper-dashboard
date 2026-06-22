@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from 'react'
 
-const BAR_COUNT = 40
-
 export interface VoiceHandle {
   speak: (text: string) => void
   stop:  () => void
@@ -12,11 +10,11 @@ interface Props {
 }
 
 export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ greeting }, ref) {
-  const [bars, setBars]         = useState<number[]>(Array(BAR_COUNT).fill(2))
   const [playing, setPlaying]   = useState(false)
   const [ready, setReady]       = useState(false)
   const [unlocked, setUnlocked] = useState(false)
-  const [pulse, setPulse]       = useState(0)
+  const [energy, setEnergy]     = useState(0)   // 0-1 audio energy
+  const [pulsePhase, setPulse]  = useState(0)   // rotating gradient
 
   const analyserRef    = useRef<AnalyserNode | null>(null)
   const animRef        = useRef<number>(0)
@@ -27,19 +25,35 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
   const lastSpokenRef  = useRef<string | null>(null)
   const unlockingRef   = useRef(false)
 
-  // Pulse animation for the outer ring
+  // Pulse animation
   useEffect(() => {
-    if (!playing && !unlocked) return
-    let frame: number
+    if (!playing) { setEnergy(0); return }
     let start = 0
+    let frame: number
     function anim(ts: number) {
       if (!start) start = ts
-      setPulse((ts - start) % 2000 / 2000)
+      setPulse(((ts - start) % 3000) / 3000)
       frame = requestAnimationFrame(anim)
     }
-    if (playing) frame = requestAnimationFrame(anim)
+    frame = requestAnimationFrame(anim)
     return () => cancelAnimationFrame(frame)
-  }, [playing, unlocked])
+  }, [playing])
+
+  // Audio energy
+  useEffect(() => {
+    if (!playing || !analyserRef.current) return
+    let frame: number
+    function read() {
+      if (!analyserRef.current) return
+      const data = new Uint8Array(analyserRef.current.frequencyBinCount)
+      analyserRef.current.getByteFrequencyData(data)
+      const avg = data.reduce((s, v) => s + v, 0) / data.length / 255
+      setEnergy(avg)
+      frame = requestAnimationFrame(read)
+    }
+    frame = requestAnimationFrame(read)
+    return () => cancelAnimationFrame(frame)
+  }, [playing])
 
   useEffect(() => {
     fetch('/api/voice/status')
@@ -50,40 +64,21 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
 
   function stopAnim() {
     cancelAnimationFrame(animRef.current)
-    setBars(Array(BAR_COUNT).fill(2))
     setPlaying(false)
-  }
-
-  function animate() {
-    if (!analyserRef.current) return
-    const data = new Uint8Array(analyserRef.current.frequencyBinCount)
-    analyserRef.current.getByteFrequencyData(data)
-    const step = Math.floor(data.length / BAR_COUNT)
-    setBars(Array.from({ length: BAR_COUNT }, (_, i) => {
-      const raw = data[Math.min(i * step, data.length - 1)] / 255
-      // Create a symmetrical wave with center emphasis
-      const centerDist = Math.abs((i / BAR_COUNT) - 0.5) * 2
-      const envelope = 1 - centerDist * 0.6
-      return Math.max(2, raw * envelope * 36)
-    }))
-    animRef.current = requestAnimationFrame(animate)
+    setEnergy(0)
   }
 
   async function playText(ctx: AudioContext, text: string) {
     lastSpokenRef.current = text
     abortRef.current?.abort()
     abortRef.current = new AbortController()
-
     if (audioRef.current) { audioRef.current.pause(); audioRef.current = null }
-    cancelAnimationFrame(animRef.current)
-    setPlaying(false)
+    stopAnim()
 
     try {
       const res = await fetch('/api/voice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain' },
-        body: text,
-        signal: abortRef.current.signal,
+        method: 'POST', headers: { 'Content-Type': 'text/plain' },
+        body: text, signal: abortRef.current.signal,
       })
       if (!res.ok) return
       const { url, error } = await res.json()
@@ -96,30 +91,25 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
 
       const source   = ctx.createMediaElementSource(audio)
       const analyser = ctx.createAnalyser()
-      analyser.fftSize = 256
-      analyser.smoothingTimeConstant = 0.7
+      analyser.fftSize = 128
+      analyser.smoothingTimeConstant = 0.8
       source.connect(analyser)
       analyser.connect(ctx.destination)
       analyserRef.current = analyser
 
-      audio.onplay  = () => { setPlaying(true); animate() }
+      audio.onplay  = () => setPlaying(true)
       audio.onended = stopAnim
       audio.onerror = stopAnim
-
       await audio.play()
     } catch (e: unknown) {
-      if ((e as { name?: string })?.name !== 'AbortError')
-        console.warn('[VoiceWave]', e)
+      if ((e as { name?: string })?.name !== 'AbortError') console.warn('[VoiceWave]', e)
       stopAnim()
     }
   }
 
   const speak = useCallback((text: string) => {
     if (!ready) return
-    if (!unlocked || !ctxRef.current) {
-      pendingRef.current = text
-      return
-    }
+    if (!unlocked || !ctxRef.current) { pendingRef.current = text; return }
     playText(ctxRef.current, text)
   }, [ready, unlocked])
 
@@ -132,7 +122,7 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
 
   useImperativeHandle(ref, () => ({ speak, stop }), [speak])
 
-  // Wait for first user interaction to unlock AudioContext
+  // Unlock AudioContext on first user interaction
   useEffect(() => {
     if (unlocked || !ready) return
     function unlock() {
@@ -157,31 +147,25 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
 
   useEffect(() => {
     if (unlocked && ctxRef.current && pendingRef.current) {
-      const text = pendingRef.current
-      pendingRef.current = null
+      const text = pendingRef.current; pendingRef.current = null
       playText(ctxRef.current, text)
     }
   }, [unlocked])
 
   useEffect(() => {
-    return () => {
-      abortRef.current?.abort()
-      cancelAnimationFrame(animRef.current)
-      ctxRef.current?.close()
-    }
+    return () => { abortRef.current?.abort(); cancelAnimationFrame(animRef.current); ctxRef.current?.close() }
   }, [])
 
   if (!ready) return null
 
-  const maxBar = Math.max(...bars, 1)
-  const pulseScale = 1 + Math.sin(pulse * Math.PI * 2) * 0.15
+  const orbSize = 28 + energy * 16
+  const glowIntensity = 0.3 + energy * 0.7
+  const angle = pulsePhase * 360
 
   return (
     <div
-      className={`voice-wave${playing ? ' playing' : ''}${!unlocked ? ' needs-click' : ''}`}
-      title={unlocked
-        ? playing ? 'Playing...' : 'Click to replay last response'
-        : 'Click anywhere to activate voice'}
+      className={`voice-orb${playing ? ' playing' : ''}${!unlocked ? ' needs-click' : ''}`}
+      title={unlocked ? (playing ? 'Playing...' : 'Replay') : 'Click anywhere to activate voice'}
       onClick={() => {
         if (unlocked && ctxRef.current) {
           const text = lastSpokenRef.current ?? greeting
@@ -189,36 +173,20 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
         }
       }}
     >
-      {/* Pulsating outer ring */}
-      <div className="voice-ring" style={{
-        opacity: playing ? 0.6 : 0.2,
-        transform: `scale(${playing ? pulseScale : 0.9})`,
-        borderColor: playing ? 'rgba(99,102,241,0.4)' : 'rgba(99,102,241,0.15)',
+      {/* Outer glow ring */}
+      <div className="voice-orb-glow" style={{
+        width: orbSize + 16, height: orbSize + 16,
+        opacity: glowIntensity * 0.5,
+        background: `conic-gradient(from ${angle}deg, #6366f1, #8b5cf6, #6366f1, #a78bfa, #6366f1)`,
       }} />
-      <div className="voice-ring voice-ring-2" style={{
-        opacity: playing ? 0.35 : 0.1,
-        transform: `scale(${playing ? 1 + Math.cos(pulse * Math.PI * 2) * 0.2 : 0.85})`,
+      {/* Inner orb */}
+      <div className="voice-orb-core" style={{
+        width: orbSize, height: orbSize,
+        background: `radial-gradient(circle at 30% 30%, #a5b4fc, #6366f1 ${60 + energy * 20}%, #4338ca)`,
+        boxShadow: `0 0 ${12 + energy * 20}px rgba(99,102,241,${glowIntensity})`,
       }} />
-
-      {/* Bars */}
-      <div className="voice-bars">
-        {bars.map((h, i) => (
-          <div
-            key={i}
-            className="voice-bar"
-            style={{
-              height: `${Math.max(3, h)}px`,
-              opacity: playing ? 0.6 + h / maxBar * 0.4 : 0.35,
-              background: playing
-                ? `hsl(${240 + i * 2}, 80%, ${40 + h / maxBar * 35}%)`
-                : 'var(--muted)',
-              boxShadow: playing
-                ? `0 0 ${4 + h / maxBar * 8}px hsl(${240 + i * 2}, 80%, 60%)`
-                : 'none',
-            }}
-          />
-        ))}
-      </div>
+      {/* Mute indicator */}
+      <div className="voice-orb-idle" />
     </div>
   )
 })

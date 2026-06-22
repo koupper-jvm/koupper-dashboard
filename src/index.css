@@ -1707,60 +1707,43 @@ pre, code { font-family: var(--mono); }
 }
 .rj-children { margin-left: 18px; }
 
-/* ── VoiceWave ──────────────────────────────────────────────────────────── */
-.voice-wave {
+/* ── VoiceWave (orb) ───────────────────────────────────────────────────── */
+.voice-orb {
   position: relative;
+  width: 52px; height: 44px;
   display: flex; align-items: center; justify-content: center;
-  height: 44px; width: 140px;
-  cursor: pointer; opacity: 0.85;
+  cursor: pointer; flex-shrink: 0;
   transition: opacity 0.3s;
-  border-radius: var(--radius-sm);
-  overflow: visible;
 }
-.voice-wave:hover { opacity: 1; }
-.voice-wave.needs-click { opacity: 1; }
+.voice-orb:hover { opacity: 1; }
+.voice-orb.needs-click { opacity: 0.9; }
 
-/* Pulsating rings */
-.voice-ring {
-  position: absolute; inset: -4px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(99,102,241,0.15);
-  transition: all 0.3s ease;
+.voice-orb-glow {
+  position: absolute; border-radius: 50%;
+  animation: orb-spin 3s linear infinite;
+  filter: blur(8px);
+  transition: width 0.3s ease, height 0.3s ease;
 }
-.voice-ring-2 {
-  inset: -10px;
-  border-width: 1px;
-  border-color: rgba(99,102,241,0.08);
+@keyframes orb-spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
 }
 
-/* Bars container */
-.voice-bars {
-  display: flex; align-items: center; gap: 2px;
+.voice-orb-core {
   position: relative; z-index: 1;
+  border-radius: 50%;
+  transition: width 0.25s ease, height 0.25s ease, box-shadow 0.25s ease;
 }
 
-.voice-bar {
-  width: 3px; border-radius: 2px;
-  background: var(--muted);
-  transition: height 0.06s ease, background 0.2s, box-shadow 0.2s, opacity 0.2s;
-  min-height: 3px;
+.voice-orb-idle {
+  position: absolute; inset: -2px; border-radius: 50%;
+  border: 1.5px solid rgba(99,102,241,0.12);
+  animation: orb-idle 2s ease-in-out infinite;
 }
-.voice-wave:not(.playing) .voice-bar {
-  animation: voice-idle 2.4s ease-in-out infinite;
-  background: linear-gradient(180deg, rgba(99,102,241,0.5), rgba(139,92,246,0.2));
+@keyframes orb-idle {
+  0%, 100% { transform: scale(0.9); opacity: 0.3; }
+  50%      { transform: scale(1.15); opacity: 0.15; }
 }
-.voice-wave:not(.playing) .voice-bar:nth-child(2n)   { animation-delay: 0.12s; }
-.voice-wave:not(.playing) .voice-bar:nth-child(3n)   { animation-delay: 0.24s; }
-.voice-wave:not(.playing) .voice-bar:nth-child(4n)   { animation-delay: 0.36s; }
-.voice-wave:not(.playing) .voice-bar:nth-child(5n)   { animation-delay: 0.48s; }
-@keyframes voice-idle {
-  0%, 100% { height: 3px;  opacity: 0.3; }
-  50%       { height: 14px; opacity: 0.8; }
-}
-.voice-wave.playing .voice-bar {
-  animation: none;
-}
-.voice-wave.needs-click .voice-bar { opacity: 0.2; }
 
 /* ── Agent detail panel ────────────────────────────────────────────────── */
 .agent-detail-panel {
