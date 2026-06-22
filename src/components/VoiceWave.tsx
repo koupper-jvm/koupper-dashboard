@@ -81,26 +81,36 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
         body: text, signal: abortRef.current.signal,
       })
       if (!res.ok) return
-      const { url, error } = await res.json()
-      if (error || !url) return
+      const data = await res.json()
+      if (data.error || !data.url) return
       if (abortRef.current?.signal.aborted) return
 
-      const audio = new Audio(url)
+      // Fetch the MP3 as blob to avoid Range request issues with static file server
+      const audioRes = await fetch(data.url, { signal: abortRef.current.signal })
+      if (!audioRes.ok) return
+      const blob = await audioRes.blob()
+      const blobUrl = URL.createObjectURL(blob)
+
+      const audio = new Audio()
       audio.crossOrigin = 'anonymous'
       audioRef.current = audio
 
-      const source   = ctx.createMediaElementSource(audio)
-      const analyser = ctx.createAnalyser()
-      analyser.fftSize = 128
-      analyser.smoothingTimeConstant = 0.8
-      source.connect(analyser)
-      analyser.connect(ctx.destination)
-      analyserRef.current = analyser
-
-      audio.onplay  = () => setPlaying(true)
-      audio.onended = stopAnim
-      audio.onerror = stopAnim
-      await audio.play()
+      audio.oncanplaythrough = () => {
+        if (abortRef.current?.signal.aborted) return
+        const source = ctx.createMediaElementSource(audio)
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 128
+        analyser.smoothingTimeConstant = 0.8
+        source.connect(analyser)
+        analyser.connect(ctx.destination)
+        analyserRef.current = analyser
+        setPlaying(true)
+        audio.play().catch(e => console.warn('[VoiceWave] play failed:', e))
+      }
+      audio.onended = () => { URL.revokeObjectURL(blobUrl); stopAnim() }
+      audio.onerror = () => { console.warn('[VoiceWave] audio error:', audio.error?.message); URL.revokeObjectURL(blobUrl); stopAnim() }
+      audio.src = blobUrl
+      audio.load()
     } catch (e: unknown) {
       if ((e as { name?: string })?.name !== 'AbortError') console.warn('[VoiceWave]', e)
       stopAnim()
