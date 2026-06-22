@@ -41,8 +41,6 @@ interface ChatProvider {
   enabled: boolean
 }
 
-const IDLE_RESET_MS = 8 * 60 * 60 * 1000 // 8 hours
-
 interface ChatSession {
   id: string
   title: string
@@ -57,37 +55,9 @@ interface Props {
   onStop?:  () => void
 }
 
-const SESSIONS_KEY = 'cortex-chat-sessions'
-const ACTIVE_KEY   = 'cortex-active-session'
-const PENDING_KEY  = 'cortex-chat-pending'
-
-function loadSessions(): ChatSession[] {
-  try {
-    return JSON.parse(localStorage.getItem(SESSIONS_KEY) ?? '[]')
-  } catch {
-    return []
-  }
-}
-
-function saveSessions(sessions: ChatSession[]) {
-  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions))
-}
-
+function loadSessions(): ChatSession[] { return [] }
+function saveSessions(_sessions: ChatSession[]) { /* no localStorage persistence */ }
 function getInitialSession(): { messages: Message[]; sessionId: string | null } {
-  try {
-    const lastId = localStorage.getItem(ACTIVE_KEY)
-    if (!lastId) return { messages: [], sessionId: null }
-    const sessions: ChatSession[] = JSON.parse(localStorage.getItem(SESSIONS_KEY) ?? '[]')
-    const found = sessions.find(s => s.id === lastId)
-    if (found) {
-      const age = Date.now() - (found.lastActivity ?? found.createdAt)
-      if (age > IDLE_RESET_MS) {
-        localStorage.removeItem(ACTIVE_KEY)
-        return { messages: [], sessionId: null }
-      }
-      return { messages: found.messages, sessionId: lastId }
-    }
-  } catch {}
   return { messages: [], sessionId: null }
 }
 
@@ -220,7 +190,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
   // Restore pending poll on refresh
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(PENDING_KEY)
+      const raw = null // no localStorage
       if (!raw) return
       const { linesBeforeSend } = JSON.parse(raw)
       // Resume if the last restored message is from user (no cortex reply yet)
@@ -230,7 +200,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
         onJobSelect({ queue: 'cortex', id: 'cortex-session' })
         pollResponse(linesBeforeSend)
       } else {
-        localStorage.removeItem(PENDING_KEY)
+        /* no localStorage */
       }
     } catch {}
 
@@ -286,7 +256,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
         all[idx] = { ...all[idx], title, messages, lastActivity: Date.now() }
         saveSessions(all)
         setSessions([...all])
-        localStorage.setItem(ACTIVE_KEY, currentSessionId.current)
+        /* no localStorage */
         return
       }
     }
@@ -297,14 +267,14 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
     const updated = [newSession, ...all].slice(0, 20)
     saveSessions(updated)
     setSessions(updated)
-    localStorage.setItem(ACTIVE_KEY, id)
+    /* no localStorage */
   }, [messages])
 
   function newChat() {
     cancelPoll()
     currentSessionId.current = null
-    localStorage.removeItem(ACTIVE_KEY)
-    localStorage.removeItem(PENDING_KEY)
+    /* no localStorage */
+    /* no localStorage */
     setMessages([])
     setThinking(false)
     setInput('')
@@ -314,7 +284,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
 
   function loadSession(session: ChatSession) {
     currentSessionId.current = session.id
-    localStorage.setItem(ACTIVE_KEY, session.id)
+    /* no localStorage */
     setMessages(session.messages)
     setThinking(false)
     setInput('')
@@ -334,8 +304,8 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
     setSessions(updated)
     if (currentSessionId.current === id) {
       currentSessionId.current = null
-      localStorage.removeItem(ACTIVE_KEY)
-      localStorage.removeItem(PENDING_KEY)
+      /* no localStorage */
+      /* no localStorage */
       setMessages([])
     }
     setPendingDeleteId(null)
@@ -356,7 +326,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
       if (++attempts > 150) {
         cancelPoll()
         setThinking(false)
-        localStorage.removeItem(PENDING_KEY)
+        /* no localStorage */
         return
       }
       try {
@@ -375,7 +345,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
         // ━━━ divider marks end-of-response — show immediately
         if (response && newLines.some(l => l.includes('━━━'))) {
           cancelPoll()
-          localStorage.removeItem(PENDING_KEY)
+          /* no localStorage */
           setThinking(false)
           const meta = parseMeta(newLines, Date.now() - sendTimeRef.current)
           setMessages(prev => [...prev, { role: 'cortex', text: response, meta }])
@@ -390,7 +360,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
           if (rawLen === lastRawLen) {
             if (++stableCount >= 3) {
               cancelPoll()
-              localStorage.removeItem(PENDING_KEY)
+              /* no localStorage */
               setThinking(false)
               const meta = parseMeta(newLines, Date.now() - sendTimeRef.current)
               setMessages(prev => [...prev, { role: 'cortex', text: response, meta }])
@@ -436,10 +406,6 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
       const data = await res.json()
       if (data.ok) {
         setThinking(true)
-        localStorage.setItem(PENDING_KEY, JSON.stringify({
-          sessionId: currentSessionId.current,
-          linesBeforeSend: linesBefore,
-        }))
         onJobSelect({ queue: 'cortex', id: 'cortex-session' })
         pollResponse(linesBefore)
       }
@@ -488,7 +454,6 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
                   onClick={() => { setShowHistory(s => !s); setPendingDeleteId(null) }}
                   title="Chat history"
                 >
-                  {showHistory ? '▾' : '▸'} History ({sessions.length})
                 </button>
               )}
             </div>
