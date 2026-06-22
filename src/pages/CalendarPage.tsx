@@ -207,31 +207,32 @@ function WeekCalendar({
             <div className="cal-time-label">
               {h === 0 ? '12am' : h < 12 ? `${h}am` : h === 12 ? '12pm' : `${h-12}pm`}
             </div>
-            {days.map((day, di) => {
-              const evs = byDay[di]?.filter(e => e.hour === h) ?? []
-              return (
-                <div key={di} className="cal-cell">
-                  {evs.map((ev, ei) => {
-                    const past = isPast(day, h)
-                    return (
-                      <div
-                        key={ei}
-                        className={`cal-event ${past ? 'cal-event-past' : 'cal-event-upcoming'}`}
-                        style={past
-                          ? { borderLeft: `3px solid #334155`, cursor: 'pointer' }
-                          : { background: `${ev.color}22`, borderLeft: `3px solid ${ev.color}`, cursor: 'pointer' }
-                        }
-                        onClick={() => onSelect(ev.schedule)}
-                      >
-                        <span className="cal-event-name" style={{ color: past ? '#475569' : ev.color }}>
-                          {past ? '✓ ' : ''}{displayName(ev.schedule)}
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              )
-            })}
+              {days.map((day, di) => {
+                const isTodayCol = day.toDateString() === now.toDateString()
+                const evs = byDay[di]?.filter(e => e.hour === h) ?? []
+                return (
+                  <div key={di} className={`cal-cell ${isTodayCol ? 'today-col' : ''}`}>
+                    {evs.map((ev, ei) => {
+                      const past = isPast(day, h)
+                      return (
+                        <div
+                          key={ei}
+                          className={`cal-event ${past ? 'cal-event-past' : 'cal-event-upcoming'}`}
+                          style={past
+                            ? { borderLeft: '3px solid #334155', cursor: 'pointer' }
+                            : { background: `${ev.color}18`, borderLeft: `3px solid ${ev.color}`, cursor: 'pointer' }
+                          }
+                          onClick={() => onSelect(ev.schedule)}
+                        >
+                          <span className="cal-event-name" style={{ color: past ? '#475569' : ev.color }}>
+                            {past ? '✓ ' : ''}{displayName(ev.schedule)}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )
+              })}
           </div>
         ))}
       </div>

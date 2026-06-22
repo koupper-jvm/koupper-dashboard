@@ -977,47 +977,53 @@ pre, code { font-family: var(--mono); }
 .cal-range { font-size: 14px; font-weight: 600; color: var(--text); min-width: 240px; text-align: center; }
 
 .cal-legend {
-  display: flex; flex-wrap: wrap; gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
   margin-bottom: 20px;
-  padding: 12px 16px;
-  background: var(--card);
-  border: 1px solid var(--border); border-radius: var(--radius);
 }
 .cal-triggers {
   margin-top: 20px;
-  padding: 12px 16px;
-  background: var(--card);
-  border: 1px solid var(--border); border-radius: var(--radius);
-  display: flex; flex-wrap: wrap; gap: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
 }
 .cal-triggers-title {
-  width: 100%; font-size: 11px; font-weight: 600; color: var(--muted);
-  text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px;
+  grid-column: 1 / -1;
+  font-size: 11px; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px;
 }
 .cal-legend-item {
   display: flex; align-items: flex-start; gap: 10px; font-size: 12px;
-  cursor: pointer; padding: 8px 10px; border-radius: 8px;
-  transition: background 0.15s;
-  border: 1px solid transparent;
-  min-width: 240px; flex: 1;
+  cursor: pointer; padding: 10px 14px; border-radius: 10px;
+  transition: all 0.2s;
+  background: var(--card);
+  border: 1px solid var(--border);
 }
-.cal-legend-item:hover { background: var(--surface-2); border-color: var(--border); }
-.cal-legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; margin-top: 3px; }
+.cal-legend-item:hover {
+  background: var(--surface-2);
+  border-color: rgba(99,102,241,0.3);
+  box-shadow: 0 2px 12px rgba(99,102,241,0.08);
+}
+.cal-legend-dot {
+  width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; margin-top: 4px;
+  box-shadow: 0 0 8px currentColor;
+}
 .cal-legend-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cal-legend-top  { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cal-legend-name { font-weight: 600; color: var(--text); }
+.cal-legend-name { font-weight: 700; color: var(--text); font-size: 13px; }
 .cal-legend-info {
   display: flex; align-items: center; gap: 4px;
   color: var(--muted); font-size: 11px;
 }
 .cal-legend-pipeline {
   color: var(--muted); font-family: var(--mono); font-size: 10px;
-  opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .cal-legend-status {
-  font-size: 10px; font-weight: 700; border-radius: 999px; padding: 1px 8px;
+  font-size: 10px; font-weight: 700; border-radius: 999px; padding: 2px 8px;
 }
-.cal-legend-status.enabled  { background: var(--green-dim); color: var(--green); }
+.cal-legend-status.enabled  { background: rgba(34,197,94,0.12); color: #22c55e; }
 .cal-legend-status.disabled { background: var(--surface-2); color: var(--muted); }
 
 /* ── Code modal ─────────────────────────────────────────────────────────────── */
@@ -1066,13 +1072,13 @@ pre, code { font-family: var(--mono); }
 }
 .cal-week-header {
   display: flex;
-  background: rgba(255,255,255,0.02);
+  background: linear-gradient(180deg, rgba(99,102,241,0.08), transparent);
   border-bottom: 1px solid var(--border);
 }
-.cal-time-gutter { width: 56px; flex-shrink: 0; border-right: 1px solid var(--border); }
+.cal-time-gutter { width: 50px; flex-shrink: 0; border-right: 1px solid var(--border); }
 .cal-day-header {
   flex: 1;
-  padding: 12px 8px;
+  padding: 10px 8px;
   text-align: center;
   border-right: 1px solid var(--border);
 }
@@ -1081,21 +1087,23 @@ pre, code { font-family: var(--mono); }
 .cal-day-num  { font-size: 18px; font-weight: 700; color: var(--text); margin-top: 2px; }
 .cal-today .cal-day-name { color: var(--accent); }
 .cal-today-num {
-  width: 30px; height: 30px; border-radius: 50%;
-  background: linear-gradient(90deg, var(--accent), #4facfe); color: #030305;
+  width: 32px; height: 32px; border-radius: 50%;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6); color: #fff;
   display: flex; align-items: center; justify-content: center;
-  margin: 2px auto 0; font-weight: 800;
+  margin: 2px auto 0; font-weight: 800; box-shadow: 0 0 16px rgba(99,102,241,0.3);
 }
 
-.cal-grid-body { overflow-y: auto; max-height: calc(100vh - 300px); }
+.cal-grid-body { overflow-y: auto; }
 .cal-hour-row {
   display: flex;
-  border-bottom: 1px solid var(--border);
-  min-height: 48px;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+  min-height: 38px;
+  transition: background 0.15s;
 }
+.cal-hour-row:hover { background: rgba(255,255,255,0.015); }
 .cal-hour-row:last-child { border-bottom: none; }
 .cal-time-label {
-  width: 56px; flex-shrink: 0;
+  width: 50px; flex-shrink: 0;
   font-size: 10px; color: var(--muted-2);
   font-family: var(--mono);
   padding: 6px 8px;
@@ -1104,18 +1112,24 @@ pre, code { font-family: var(--mono); }
 }
 .cal-cell {
   flex: 1;
-  border-right: 1px solid var(--border);
-  padding: 3px 4px;
-  display: flex; flex-direction: column; gap: 2px;
+  border-right: 1px solid rgba(255,255,255,0.03);
+  padding: 2px 3px;
+  display: flex; flex-direction: column; gap: 1px;
 }
+.cal-cell.today-col { background: rgba(99,102,241,0.03); }
 .cal-cell:last-child { border-right: none; }
 .cal-event {
-  border-radius: 6px; padding: 3px 6px;
-  font-size: 10px; font-weight: 600;
+  border-radius: 5px; padding: 3px 8px;
+  font-size: 11px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: transform 0.15s, box-shadow 0.15s;
+  cursor: pointer;
 }
-.cal-event-past     { background: rgba(30,30,40,0.5); opacity: 0.45; }
-.cal-event-upcoming { }
+.cal-event:hover { transform: scale(1.02); z-index: 2; box-shadow: 0 2px 12px rgba(0,0,0,0.3); }
+.cal-event-past     { background: rgba(30,30,40,0.6); opacity: 0.4; }
+.cal-event-upcoming {
+  box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+}
 .cal-event-name { font-family: var(--mono); }
 
 .cal-demo-note {
