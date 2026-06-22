@@ -380,7 +380,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
           const meta = parseMeta(newLines, Date.now() - sendTimeRef.current)
           setMessages(prev => [...prev, { role: 'cortex', text: response, meta }])
           scrollDown()
-          const voiceText = stripMd(response).slice(0, 1200)
+          const voiceText = stripMd(response).slice(0, 3000)
           if (voiceText) speak(voiceText)
           return
         }
@@ -395,7 +395,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
               const meta = parseMeta(newLines, Date.now() - sendTimeRef.current)
               setMessages(prev => [...prev, { role: 'cortex', text: response, meta }])
               scrollDown()
-              const voiceText = stripMd(response).slice(0, 1200)
+              const voiceText = stripMd(response).slice(0, 3000)
               if (voiceText) speak(voiceText)
             }
           } else {

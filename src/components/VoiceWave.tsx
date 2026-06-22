@@ -28,20 +28,31 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
   const lastSpokenRef = useRef<string | null>(null)
   const unlockingRef  = useRef(false)
 
-  // Init particles
+  // Init particles — start immediately at visible positions
   useEffect(() => {
     const particles: Particle[] = []
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 36; i++) {
       particles.push({
-        angle: Math.random() * Math.PI * 2,
-        radius: 12 + Math.random() * 22,
-        speed: 0.3 + Math.random() * 0.8,
-        size: 1.2 + Math.random() * 2,
-        opacity: 0.3 + Math.random() * 0.5,
-        hue: 240 + Math.random() * 40,
+        angle: (i / 36) * Math.PI * 2 + (Math.random() - 0.5) * 0.5,
+        radius: 8 + (i % 3) * 6 + Math.random() * 6,
+        speed: 0.4 + Math.random() * 1.2,
+        size: 1.5 + Math.random() * 2.2,
+        opacity: 0.4 + Math.random() * 0.5,
+        hue: [260, 280, 300, 320, 200, 180][i % 6] + Math.random() * 20,
       })
     }
     particlesRef.current = particles
+    // Force initial render
+    const canvas = canvasRef.current
+    if (canvas) {
+      const ctx = canvas.getContext('2d')
+      if (ctx) {
+        const dpr = window.devicePixelRatio || 1
+        canvas.width = 52 * dpr; canvas.height = 44 * dpr
+        canvas.style.width = '52px'; canvas.style.height = '44px'
+        ctx.scale(dpr, dpr)
+      }
+    }
   }, [])
 
   // Canvas animation loop
@@ -66,54 +77,48 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
 
       // Energy-driven parameters
       const e = playing ? energy : 0
-      const baseRadius = 6 + e * 8
-      const glowSpread = 3 + e * 12
+      const baseRadius = 7 + e * 6
+      const glowSpread = 4 + e * 10
 
       // Glow under orb
-      const glow = ctx2d!.createRadialGradient(cx, cy, baseRadius * 0.5, cx, cy, baseRadius + glowSpread)
-      glow.addColorStop(0, `rgba(99,102,241,${0.6 + e * 0.3})`)
-      glow.addColorStop(0.5, `rgba(139,92,246,${0.3 + e * 0.3})`)
-      glow.addColorStop(1, 'rgba(99,102,241,0)')
+      const glow = ctx2d!.createRadialGradient(cx, cy, baseRadius * 0.4, cx, cy, baseRadius + glowSpread)
+      glow.addColorStop(0, `rgba(129,140,248,${0.7 + e * 0.3})`)
+      glow.addColorStop(0.4, `rgba(99,102,241,${0.4 + e * 0.4})`)
+      glow.addColorStop(1, 'rgba(79,70,229,0)')
       ctx2d!.fillStyle = glow
       ctx2d!.beginPath(); ctx2d!.arc(cx, cy, baseRadius + glowSpread, 0, Math.PI * 2); ctx2d!.fill()
 
       // Core orb
       const core = ctx2d!.createRadialGradient(cx - 1, cy - 2, 0, cx, cy, baseRadius)
-      core.addColorStop(0, '#c7d2fe')
-      core.addColorStop(0.4, `hsl(${240 + e * 20}, 80%, ${55 + e * 15}%)`)
-      core.addColorStop(1, '#4338ca')
+      core.addColorStop(0, '#e0e7ff')
+      core.addColorStop(0.3, `hsl(239, 84%, ${60 + e * 20}%)`)
+      core.addColorStop(1, '#3730a3')
       ctx2d!.fillStyle = core
       ctx2d!.beginPath(); ctx2d!.arc(cx, cy, baseRadius, 0, Math.PI * 2); ctx2d!.fill()
 
       // Particles
       for (const p of particlesRef.current) {
-        p.angle += p.speed * 0.02 * (1 + e * 2)
-        const r = p.radius + e * 10 * Math.sin(p.angle * 3 + t * 2)
+        p.angle += p.speed * 0.02 * (1 + e * 3)
+        const r = p.radius + e * 12 * Math.sin(p.angle * 3 + t * 2)
         const x = cx + Math.cos(p.angle) * r
         const y = cy + Math.sin(p.angle) * r * 0.7
 
-        const alpha = p.opacity * (0.3 + e * 0.7)
-        ctx2d!.fillStyle = `hsla(${p.hue + e * 30}, 80%, ${55 + e * 30}%, ${alpha})`
-        ctx2d!.shadowColor = `hsla(${p.hue}, 80%, 60%, ${alpha * 0.8})`
-        ctx2d!.shadowBlur = p.size * 1.5
+        const alpha = p.opacity * (0.35 + e * 0.65)
+        const h = p.hue + e * 20
+        ctx2d!.fillStyle = `hsla(${h}, 85%, ${58 + e * 20}%, ${alpha})`
+        ctx2d!.shadowColor = `hsla(${h}, 90%, 65%, ${alpha * 0.9})`
+        ctx2d!.shadowBlur = p.size * 2
         ctx2d!.beginPath(); ctx2d!.arc(x, y, p.size, 0, Math.PI * 2); ctx2d!.fill()
         ctx2d!.shadowBlur = 0
       }
 
-      // Concentric rings (subtle)
-      for (let ring = 0; ring < 2; ring++) {
-        const rr = baseRadius + 8 + ring * 8 + Math.sin(t * 1.5 + ring) * 2
-        ctx2d!.strokeStyle = `rgba(99,102,241,${0.08 + e * 0.06 - ring * 0.03})`
-        ctx2d!.lineWidth = 0.8
-        ctx2d!.beginPath(); ctx2d!.arc(cx, cy, rr, 0, Math.PI * 2); ctx2d!.stroke()
-      }
-
-      // Energy wave ring (when playing)
-      if (playing && e > 0.1) {
-        const waveR = baseRadius + 6 + Math.sin(t * 4) * 3
-        ctx2d!.strokeStyle = `rgba(139,92,246,${0.15 + e * 0.3})`
-        ctx2d!.lineWidth = 1.5
-        ctx2d!.setLineDash([3, 4])
+      // Energy wave ring
+      if (playing && e > 0.08) {
+        const waveR = baseRadius + 5 + Math.sin(t * 5) * 4
+        ctx2d!.strokeStyle = `rgba(167,139,250,${0.2 + e * 0.4})`
+        ctx2d!.lineWidth = 1.8
+        ctx2d!.setLineDash([4, 4])
+        ctx2d!.lineDashOffset = -t * 30
         ctx2d!.beginPath(); ctx2d!.arc(cx, cy, waveR, 0, Math.PI * 2); ctx2d!.stroke()
         ctx2d!.setLineDash([])
       }
