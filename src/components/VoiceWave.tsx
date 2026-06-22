@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback, forwardRef, useImperativeHandle } from 'react'
 
-const BAR_COUNT = 38
+const BAR_COUNT = 40
 
 export interface VoiceHandle {
   speak: (text: string) => void
@@ -12,19 +12,34 @@ interface Props {
 }
 
 export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ greeting }, ref) {
-  const [bars, setBars]         = useState<number[]>(Array(BAR_COUNT).fill(3))
+  const [bars, setBars]         = useState<number[]>(Array(BAR_COUNT).fill(2))
   const [playing, setPlaying]   = useState(false)
   const [ready, setReady]       = useState(false)
   const [unlocked, setUnlocked] = useState(false)
+  const [pulse, setPulse]       = useState(0)
 
   const analyserRef    = useRef<AnalyserNode | null>(null)
   const animRef        = useRef<number>(0)
   const ctxRef         = useRef<AudioContext | null>(null)
   const audioRef       = useRef<HTMLAudioElement | null>(null)
   const abortRef       = useRef<AbortController | null>(null)
-  const pendingRef     = useRef<string | null>(null)  // text to speak once unlocked
-  const lastSpokenRef  = useRef<string | null>(null)  // last spoken text (for replay)
-  const unlockingRef   = useRef(false)                // prevent double unlock
+  const pendingRef     = useRef<string | null>(null)
+  const lastSpokenRef  = useRef<string | null>(null)
+  const unlockingRef   = useRef(false)
+
+  // Pulse animation for the outer ring
+  useEffect(() => {
+    if (!playing && !unlocked) return
+    let frame: number
+    let start = 0
+    function anim(ts: number) {
+      if (!start) start = ts
+      setPulse((ts - start) % 2000 / 2000)
+      frame = requestAnimationFrame(anim)
+    }
+    if (playing) frame = requestAnimationFrame(anim)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, unlocked])
 
   useEffect(() => {
     fetch('/api/voice/status')
@@ -35,7 +50,7 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
 
   function stopAnim() {
     cancelAnimationFrame(animRef.current)
-    setBars(Array(BAR_COUNT).fill(3))
+    setBars(Array(BAR_COUNT).fill(2))
     setPlaying(false)
   }
 
@@ -46,8 +61,10 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
     const step = Math.floor(data.length / BAR_COUNT)
     setBars(Array.from({ length: BAR_COUNT }, (_, i) => {
       const raw = data[Math.min(i * step, data.length - 1)] / 255
-      const boost = 1 - Math.abs((i / BAR_COUNT) - 0.5) * 0.6
-      return Math.max(3, raw * boost * 44)
+      // Create a symmetrical wave with center emphasis
+      const centerDist = Math.abs((i / BAR_COUNT) - 0.5) * 2
+      const envelope = 1 - centerDist * 0.6
+      return Math.max(2, raw * envelope * 36)
     }))
     animRef.current = requestAnimationFrame(animate)
   }
@@ -79,8 +96,8 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
 
       const source   = ctx.createMediaElementSource(audio)
       const analyser = ctx.createAnalyser()
-      analyser.fftSize = 128
-      analyser.smoothingTimeConstant = 0.75
+      analyser.fftSize = 256
+      analyser.smoothingTimeConstant = 0.7
       source.connect(analyser)
       analyser.connect(ctx.destination)
       analyserRef.current = analyser
@@ -100,7 +117,6 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
   const speak = useCallback((text: string) => {
     if (!ready) return
     if (!unlocked || !ctxRef.current) {
-      // Queue for when AudioContext is activated
       pendingRef.current = text
       return
     }
@@ -114,28 +130,23 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
     stopAnim()
   }
 
-  // Expose speak() and stop() to parent
   useImperativeHandle(ref, () => ({ speak, stop }), [speak])
 
-  // Listen for first user interaction ANYWHERE on the page
+  // Wait for first user interaction to unlock AudioContext
   useEffect(() => {
     if (unlocked || !ready) return
-
     function unlock() {
       if (unlockingRef.current) return
       unlockingRef.current = true
-
       const ctx = new AudioContext()
       ctxRef.current = ctx
       ctx.resume().then(() => {
         setUnlocked(true)
-        // Play greeting (or pending chat response if one arrived first)
         const text = pendingRef.current ?? greeting
         pendingRef.current = null
         if (text) playText(ctx, text)
       })
     }
-
     document.addEventListener('click',   unlock, { once: true })
     document.addEventListener('keydown', unlock, { once: true })
     return () => {
@@ -144,7 +155,6 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
     }
   }, [unlocked, ready, greeting])
 
-  // Play pending text when unlocked state propagates
   useEffect(() => {
     if (unlocked && ctxRef.current && pendingRef.current) {
       const text = pendingRef.current
@@ -163,10 +173,15 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
 
   if (!ready) return null
 
+  const maxBar = Math.max(...bars, 1)
+  const pulseScale = 1 + Math.sin(pulse * Math.PI * 2) * 0.15
+
   return (
     <div
       className={`voice-wave${playing ? ' playing' : ''}${!unlocked ? ' needs-click' : ''}`}
-      title={unlocked ? 'Click to replay last response' : 'Voice activates on first interaction'}
+      title={unlocked
+        ? playing ? 'Playing...' : 'Click to replay last response'
+        : 'Click anywhere to activate voice'}
       onClick={() => {
         if (unlocked && ctxRef.current) {
           const text = lastSpokenRef.current ?? greeting
@@ -174,10 +189,36 @@ export const VoiceWave = forwardRef<VoiceHandle, Props>(function VoiceWave({ gre
         }
       }}
     >
-      {/* No tap indicator — voice activates on first interaction anywhere */}
-      {bars.map((h, i) => (
-        <div key={i} className="voice-bar" style={{ height: `${h}px` }} />
-      ))}
+      {/* Pulsating outer ring */}
+      <div className="voice-ring" style={{
+        opacity: playing ? 0.6 : 0.2,
+        transform: `scale(${playing ? pulseScale : 0.9})`,
+        borderColor: playing ? 'rgba(99,102,241,0.4)' : 'rgba(99,102,241,0.15)',
+      }} />
+      <div className="voice-ring voice-ring-2" style={{
+        opacity: playing ? 0.35 : 0.1,
+        transform: `scale(${playing ? 1 + Math.cos(pulse * Math.PI * 2) * 0.2 : 0.85})`,
+      }} />
+
+      {/* Bars */}
+      <div className="voice-bars">
+        {bars.map((h, i) => (
+          <div
+            key={i}
+            className="voice-bar"
+            style={{
+              height: `${Math.max(3, h)}px`,
+              opacity: playing ? 0.6 + h / maxBar * 0.4 : 0.35,
+              background: playing
+                ? `hsl(${240 + i * 2}, 80%, ${40 + h / maxBar * 35}%)`
+                : 'var(--muted)',
+              boxShadow: playing
+                ? `0 0 ${4 + h / maxBar * 8}px hsl(${240 + i * 2}, 80%, 60%)`
+                : 'none',
+            }}
+          />
+        ))}
+      </div>
     </div>
   )
 })

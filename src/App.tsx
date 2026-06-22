@@ -56,7 +56,7 @@ function Shell() {
 
   function handleToggleMute() {
     if (voiceMuted) {
-      // Unmuting — stop any playing audio
+      // Unmuting — replay last greeting if nothing playing
     } else {
       voiceRef.current?.stop?.()
     }
