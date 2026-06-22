@@ -1707,43 +1707,15 @@ pre, code { font-family: var(--mono); }
 }
 .rj-children { margin-left: 18px; }
 
-/* ── VoiceWave (orb) ───────────────────────────────────────────────────── */
-.voice-orb {
-  position: relative;
+/* ── VoiceWave (particles) ──────────────────────────────────────────────── */
+.voice-canvas {
   width: 52px; height: 44px;
-  display: flex; align-items: center; justify-content: center;
   cursor: pointer; flex-shrink: 0;
-  transition: opacity 0.3s;
-}
-.voice-orb:hover { opacity: 1; }
-.voice-orb.needs-click { opacity: 0.9; }
-
-.voice-orb-glow {
-  position: absolute; border-radius: 50%;
-  animation: orb-spin 3s linear infinite;
-  filter: blur(8px);
-  transition: width 0.3s ease, height 0.3s ease;
-}
-@keyframes orb-spin {
-  from { transform: rotate(0deg); }
-  to   { transform: rotate(360deg); }
-}
-
-.voice-orb-core {
-  position: relative; z-index: 1;
+  opacity: 0.85; transition: opacity 0.3s;
   border-radius: 50%;
-  transition: width 0.25s ease, height 0.25s ease, box-shadow 0.25s ease;
 }
-
-.voice-orb-idle {
-  position: absolute; inset: -2px; border-radius: 50%;
-  border: 1.5px solid rgba(99,102,241,0.12);
-  animation: orb-idle 2s ease-in-out infinite;
-}
-@keyframes orb-idle {
-  0%, 100% { transform: scale(0.9); opacity: 0.3; }
-  50%      { transform: scale(1.15); opacity: 0.15; }
-}
+.voice-canvas:hover { opacity: 1; }
+.voice-canvas.needs-click { opacity: 0.9; }
 
 /* ── Agent detail panel ────────────────────────────────────────────────── */
 .agent-detail-panel {
