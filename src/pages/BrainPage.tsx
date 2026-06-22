@@ -60,8 +60,9 @@ export default function BrainGraph() {
     const container = containerRef.current
 
     if (!graphRef.current) {
-      // 3d-force-graph: ForceGraph3D is a singleton instance. ForceGraph3D(element) renders into it.
+      // 3d-force-graph: ForceGraph3D is a factory. ForceGraph3D(element) renders into it.
       const g = (ForceGraph3D as any)(container)
+      g.backgroundColor('#0a0a1a')
       g.graphData({ nodes: [], links: [] })
 
       // Configure graph
@@ -75,10 +76,11 @@ export default function BrainGraph() {
         .linkDirectionalParticleColor(() => '#6366f1')
         .linkDirectionalParticleSpeed(0.006)
         .onNodeClick((n: any) => setSelectedNode(n as GraphNode))
+        .showNavInfo(false)
 
       // Lights
       const scene = g.scene()
-      const ambLight = new THREE.AmbientLight(0x404060, 1.2)
+      const ambLight = new THREE.AmbientLight(0x404060, 1.5)
       scene.add(ambLight)
       const dirLight = new THREE.DirectionalLight(0xffffff, 0.8)
       dirLight.position.set(10, 20, 15)
