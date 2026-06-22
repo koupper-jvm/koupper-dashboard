@@ -542,18 +542,18 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
                     ? <div className="chat-msg-text chat-md"><ReactMarkdown>{m.text}</ReactMarkdown></div>
                     : <div className="chat-msg-text">{m.text}</div>
                   }
-                  {m.role === 'cortex' && onSpeak && (
-                    <button
-                      className="chat-replay-btn"
-                      title={voiceMuted ? 'Voz silenciada' : 'Reproducir audio'}
-                      onClick={() => {
-                        const t = stripMd(m.text)
-                        if (t) speak(t)
-                      }}
-                    >{voiceMuted ? '🔇' : '🔊'}</button>
-                  )}
                   {m.role === 'cortex' && m.meta && (
                     <div className="chat-meta">
+                      {onSpeak && (
+                        <button
+                          className="chat-replay-btn chat-replay-inline"
+                          title={voiceMuted ? 'Voz silenciada' : 'Reproducir audio'}
+                          onClick={() => {
+                            const t = stripMd(m.text)
+                            if (t) speak(t)
+                          }}
+                        >{voiceMuted ? '🔇' : '🔊'}</button>
+                      )}
                       <span className="chat-meta-provider">{m.meta.provider}</span>
                       <span className="chat-meta-sep">·</span>
                       <span className="chat-meta-model">{m.meta.model}</span>

@@ -1522,13 +1522,13 @@ pre, code { font-family: var(--mono); }
 .chat-md hr { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
 
 .chat-replay-btn {
-  position: absolute; bottom: 4px; right: 6px;
   background: none; border: none; cursor: pointer;
-  font-size: 12px; opacity: 0; transition: opacity 0.2s;
-  padding: 2px 4px; border-radius: 4px; color: var(--accent);
+  font-size: 11px; opacity: 0; transition: opacity 0.2s;
+  padding: 1px 5px; border-radius: 4px; color: var(--accent);
 }
 .chat-bubble:hover .chat-replay-btn { opacity: 1; }
 .chat-replay-btn:hover { background: rgba(0,242,254,0.1); }
+.chat-replay-inline { opacity: 1; margin-right: 2px; padding: 0 3px; }
 
 /* Token / model meta line */
 .chat-meta {
