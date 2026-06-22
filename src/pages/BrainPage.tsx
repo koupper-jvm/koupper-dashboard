@@ -120,7 +120,7 @@ export default function BrainGraph() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
+    <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }}>
       {/* Stats overlay */}
       <div style={{
         position: 'absolute', top: 12, left: 12, zIndex: 10,
