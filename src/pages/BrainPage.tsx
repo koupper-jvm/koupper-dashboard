@@ -60,8 +60,8 @@ export default function BrainGraph() {
     const container = containerRef.current
 
     if (!graphRef.current) {
-      // 3d-force-graph: ForceGraph3D() returns a factory fn(element) -> graph
-      const g = ForceGraph3D()(container)
+      // 3d-force-graph: ForceGraph3D is a singleton instance. ForceGraph3D(element) renders into it.
+      const g = (ForceGraph3D as any)(container)
       g.graphData({ nodes: [], links: [] })
 
       // Configure graph
