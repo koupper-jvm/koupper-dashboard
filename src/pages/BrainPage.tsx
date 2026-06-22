@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
-import ForceGraph3D from 'three-forcegraph'
+import ForceGraph3D from '3d-force-graph'
 
 interface GraphNode {
   id: string
@@ -60,8 +60,8 @@ export default function BrainGraph() {
     const container = containerRef.current
 
     if (!graphRef.current) {
-      // ForceGraph3D is a factory: ForceGraph3D() returns fn(element) -> graph
-      const g = (ForceGraph3D as any)()(container) as any
+      // 3d-force-graph: ForceGraph3D() returns a factory fn(element) -> graph
+      const g = ForceGraph3D()(container)
       g.graphData({ nodes: [], links: [] })
 
       // Configure graph
