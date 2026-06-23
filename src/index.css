@@ -2625,6 +2625,17 @@ pre, code { font-family: var(--mono); }
   .cal-legend { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
   .cal-week-header .cal-day-name { font-size: 9px; }
   .cal-day-num { font-size: 15px; }
+
+  .page-split { flex-direction: column; height: auto; min-height: calc(100vh - 44px); }
+  .page-split .jobs-list-col,
+  .page-split .jobs-log-col { flex: none; width: 100%; border-right: none; padding: 22px 20px; }
+  .page-split:not(.has-selection) .jobs-log-col { display: none; }
+  .page-split.has-selection .jobs-list-col { display: none; }
+
+  .agents-page-split { height: auto; }
+  .agents-split { flex-direction: column; }
+  .agents-split-list { width: 100%; padding: 16px; gap: 10px; border-right: none; border-bottom: 1px solid var(--border); max-height: 42vh; }
+  .agents-split-detail { min-height: 50vh; }
 }
 
 @media (max-width: 1000px) {
@@ -2640,6 +2651,9 @@ pre, code { font-family: var(--mono); }
   
   .ov-cards { grid-template-columns: repeat(2, 1fr); gap: 8px; }
   
+  .page-split .jobs-list-col,
+  .page-split .jobs-log-col { padding: 16px 14px; }
+
   .cal-week { overflow-x: auto; }
   .cal-week-header .cal-day-name { font-size: 8px; }
   .cal-day-num { font-size: 13px; }
@@ -2648,8 +2662,10 @@ pre, code { font-family: var(--mono); }
   .cal-legend { grid-template-columns: 1fr; }
   .cal-event { font-size: 9px; padding: 2px 5px; }
   
-  .jobs-list-col { flex: 1.2; }
-  .jobs-log-col { flex: 0.8; }
+  .job-card { padding: 10px 12px; }
+  .job-card-id { font-size: 11px; }
+  .col-title { font-size: 15px; }
+  .search-box { padding: 6px 10px; font-size: 12px; }
   
   .chat-panel { width: 340px; }
 }
@@ -2675,7 +2691,6 @@ pre, code { font-family: var(--mono); }
   .ov-cards { grid-template-columns: 1fr; }
   
   .jobs-page { flex-direction: column !important; }
-  .jobs-list-col, .jobs-log-col { flex: none; width: 100%; max-height: 45vh; }
   
   .cal-nav { flex-wrap: wrap; }
   .cal-range { font-size: 12px; min-width: auto; }

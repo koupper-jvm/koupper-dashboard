@@ -85,7 +85,7 @@ export function LogsPage() {
   )
 
   return (
-    <div className="page page-split">
+    <div className={`page page-split${selectedJob ? ' has-selection' : ''}`}>
       <div className="jobs-list-col">
         <h2 className="col-title">Logs</h2>
         <p className="col-desc">Salida de ejecución de cada job.</p>
@@ -101,7 +101,7 @@ export function LogsPage() {
                 <div key={j.id}
                   data-logjobid={j.id}
                   className={`log-job-row ${selectedJob?.id === j.id ? 'log-job-selected' : ''}`}
-                  onClick={() => setSelectedJob({ queue: j.queue, id: j.id })}
+                  onClick={() => setSelectedJob(selectedJob?.id === j.id ? null : { queue: j.queue, id: j.id })}
                 >
                   <span className="log-job-dot" style={{ background: dotColor(j) }} />
                   <div className="log-job-info">

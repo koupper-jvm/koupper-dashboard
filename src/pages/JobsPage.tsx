@@ -531,7 +531,7 @@ export function JobsPage() {
   }
 
   return (
-    <div className="page page-split">
+    <div className={`page page-split${selectedJob ? ' has-selection' : ''}`}>
       {/* Left: job list */}
       <div className="jobs-list-col">
         <h2 className="col-title">Jobs</h2>
@@ -563,7 +563,7 @@ export function JobsPage() {
             ? <div className="empty-state">Sin jobs con ese filtro</div>
             : filtered.map(j => (
                 <JobCard key={j.id} job={j} selected={selectedJob?.id === j.id}
-                  onClick={() => setSelectedJob({ queue: j.queue, id: j.id })} />
+                  onClick={() => setSelectedJob(selectedJob?.id === j.id ? null : { queue: j.queue, id: j.id })} />
               ))
           }
         </div>
