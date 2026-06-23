@@ -2636,6 +2636,15 @@ pre, code { font-family: var(--mono); }
   .agents-split { flex-direction: column; }
   .agents-split-list { width: 100%; padding: 16px; gap: 10px; border-right: none; border-bottom: 1px solid var(--border); max-height: 42vh; }
   .agents-split-detail { min-height: 50vh; }
+
+  .ov-cards { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .ov-card { padding: 14px 12px; }
+  .ov-card-value { font-size: 24px; }
+  .ov-card-icon { width: 32px; height: 32px; }
+  .ov-obs-grid { grid-template-columns: repeat(2, 1fr); }
+  .ov-obs-item:nth-child(2) { border-right: none; }
+  .ov-obs-item:nth-child(1),
+  .ov-obs-item:nth-child(2) { border-bottom: 1px solid var(--border); }
 }
 
 @media (max-width: 1000px) {
@@ -2666,6 +2675,9 @@ pre, code { font-family: var(--mono); }
   .job-card-id { font-size: 11px; }
   .col-title { font-size: 15px; }
   .search-box { padding: 6px 10px; font-size: 12px; }
+
+  .ov-card-value { font-size: 20px; }
+  .ov-obs-val { font-size: 17px; }
   
   .chat-panel { width: 340px; }
 }
