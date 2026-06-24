@@ -1,17 +1,32 @@
 import { useState, useEffect } from 'react'
 
+export interface NodeMetrics {
+  cpuPercent: number
+  ramUsedPercent: number
+  ramTotalGb: number
+  diskUsedPercent: number
+  diskTotalGb: number
+  load1m: number
+  load5m: number
+  load15m: number
+  uptimeSeconds: number
+  temperatureC: number
+}
+
 export interface NodeInfo {
   host: string
   status: string
   role: string
   agents: string[]
   registeredAt: string
+  lastSeenAt?: string
   sshUser?: string
   sshPassword?: string
   sshKeyPath?: string
   workspacePath?: string
   llmUrl?: string
   llmModel?: string
+  metrics?: NodeMetrics
 }
 
 export function useNodes(refreshTick?: number) {

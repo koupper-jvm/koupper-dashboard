@@ -11,6 +11,7 @@ const AGENT_INFO: Record<string, { label: string; desc: string }> = {
   RssFeedAgent:        { label: 'RSS',        desc: 'Descarga e indexa feeds RSS' },
   KnowledgeQueryAgent: { label: 'Query',      desc: 'Responde preguntas desde la base de conocimiento' },
   HeartbeatAgent:      { label: 'Heartbeat',  desc: 'Reporta salud del nodo al central cada N segundos' },
+  NodeHeartbeatAgent:  { label: 'Metrics',    desc: 'Reporta CPU/RAM/disco/load/temp al central cada 30s' },
 }
 
 const ROLES = [
@@ -30,7 +31,7 @@ const ROLES = [
     value: 'full',
     label: 'Full',
     desc: 'Todos los agentes habilitados',
-    installs: ['FileIndexerAgent', 'SummarizerAgent', 'RssFeedAgent', 'KnowledgeQueryAgent', 'HeartbeatAgent'],
+    installs: ['FileIndexerAgent', 'SummarizerAgent', 'RssFeedAgent', 'KnowledgeQueryAgent', 'HeartbeatAgent', 'NodeHeartbeatAgent'],
   },
 ]
 
@@ -426,8 +427,9 @@ function RunScriptModal({ node, onClose }: { node: NodeInfo; onClose: () => void
 
 function nodeEffectiveStatus(node: NodeInfo): 'ready' | 'stale' | 'offline' {
   if (node.status === 'uninstalled') return 'offline'
-  if (!node.registeredAt) return 'stale'
-  const ageMs = Date.now() - new Date(node.registeredAt).getTime()
+  const lastSeen = node.lastSeenAt ?? node.registeredAt
+  if (!lastSeen) return 'stale'
+  const ageMs = Date.now() - new Date(lastSeen).getTime()
   if (ageMs > 10 * 60 * 1000) return 'stale'
   return 'ready'
 }
@@ -510,7 +512,7 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
         <div className="node-card-info">
           <div className="node-card-host">{node.host}</div>
           <div className={`node-card-status-text ${isReady ? 'text-green' : 'text-muted'}`}>
-            {isStale ? `last seen ${timeAgo(node.registeredAt)}` : node.status}
+            {isStale ? `last seen ${timeAgo(node.lastSeenAt ?? node.registeredAt)}` : node.status}
           </div>
         </div>
         <span className={`node-status-chip ${chipClass}`}>{chipLabel}</span>
@@ -553,10 +555,40 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
                 </div>
               </div>
             )}
+            {node.metrics && (
+              <div className="node-metrics" style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="node-metrics-title">Hardware</div>
+                <div className="node-metric-row">
+                  <span className="node-metric-label">CPU</span>
+                  <div className="node-metric-bar">
+                    <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.cpuPercent)}%`, background: node.metrics.cpuPercent > 80 ? 'var(--accent-2)' : 'var(--accent)' }} />
+                  </div>
+                  <span className="node-metric-val">{Math.round(node.metrics.cpuPercent)}%</span>
+                </div>
+                <div className="node-metric-row">
+                  <span className="node-metric-label">RAM</span>
+                  <div className="node-metric-bar">
+                    <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.ramUsedPercent)}%`, background: node.metrics.ramUsedPercent > 80 ? 'var(--accent-2)' : 'var(--green)' }} />
+                  </div>
+                  <span className="node-metric-val">{Math.round(node.metrics.ramUsedPercent)}%</span>
+                </div>
+                <div className="node-metric-row">
+                  <span className="node-metric-label">Disk</span>
+                  <div className="node-metric-bar">
+                    <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.diskUsedPercent)}%`, background: node.metrics.diskUsedPercent > 80 ? 'var(--accent-2)' : '#a78bfa' }} />
+                  </div>
+                  <span className="node-metric-val">{Math.round(node.metrics.diskUsedPercent)}%</span>
+                </div>
+                <div className="node-metrics-sub">
+                  Load: {node.metrics.load1m.toFixed(1)} / {node.metrics.load5m.toFixed(1)} / {node.metrics.load15m.toFixed(1)}
+                  {node.metrics.temperatureC > 0 && ` · ${node.metrics.temperatureC}°C`}
+                </div>
+              </div>
+            )}
             {node.registeredAt && (
               <div className="node-meta-row" style={{ marginTop: 6 }}>
                 <Clock size={13} />
-                <span>Visto {timeAgo(node.registeredAt)}</span>
+                <span>Visto {timeAgo(node.lastSeenAt ?? node.registeredAt)}</span>
               </div>
             )}
           </div>
