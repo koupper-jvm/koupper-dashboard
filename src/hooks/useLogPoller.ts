@@ -1,31 +1,48 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LogResponse } from '../types/api'
 
+const TERMINAL = /\[DONE\]|\[FAILED\]|\[TIMEOUT\]/
+
 export function useLogPoller(selectedJob: { queue: string; id: string } | null) {
   const [log, setLog] = useState<LogResponse | null>(null)
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const esRef = useRef<EventSource | null>(null)
 
   useEffect(() => {
-    if (timerRef.current) clearInterval(timerRef.current)
+    if (esRef.current) { esRef.current.close(); esRef.current = null }
 
     if (!selectedJob) {
       setLog(null)
       return
     }
 
-    async function fetchLog() {
-      if (!selectedJob) return
+    const es = new EventSource(`/api/logs/${encodeURIComponent(selectedJob.id)}/stream`)
+    esRef.current = es
+    const lines: string[] = []
+
+    es.onmessage = (event) => {
       try {
-        const res = await fetch(`/api/logs/${selectedJob.id}?queue=${selectedJob.queue}`)
-        const data: LogResponse = await res.json()
-        setLog(data)
+        const data = JSON.parse(event.data)
+        if (data.line) {
+          lines.push(data.line)
+          const done = TERMINAL.test(data.line)
+          setLog({ jobId: selectedJob.id, lines: [...lines], live: !done, error: data.error })
+          if (done) es.close()
+        } else if (data.done) {
+          setLog(prev => prev ? { ...prev, live: false } : null)
+          es.close()
+        } else if (data.error) {
+          setLog({ jobId: selectedJob.id, lines, live: false, error: data.error })
+          es.close()
+        }
       } catch {}
     }
 
-    fetchLog()
-    timerRef.current = setInterval(fetchLog, 2000)
+    es.onerror = () => {
+      setLog(prev => prev ? { ...prev, live: false } : null)
+      es.close()
+    }
 
-    return () => { if (timerRef.current) clearInterval(timerRef.current) }
+    return () => es.close()
   }, [selectedJob?.queue, selectedJob?.id])
 
   return log

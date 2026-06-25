@@ -5,23 +5,10 @@ const TERMINAL = /\[DONE\]|\[FAILED\]|\[TIMEOUT\]/
 
 export function useLogStream(selectedJob: { queue: string; id: string } | null) {
   const [log, setLog] = useState<LogResponse | null>(null)
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const esRef = useRef<EventSource | null>(null)
 
   function stop() {
-    if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null }
-  }
-
-  async function fetchLog(id: string) {
-    try {
-      const res  = await fetch(`/api/logs/${id}`)
-      const data = await res.json() as { jobId: string; lines: string[]; error?: string }
-      const lines = data.lines ?? []
-      const done  = lines.some(l => TERMINAL.test(l))
-      setLog({ jobId: id, lines, live: !done, error: data.error })
-      if (done) stop()
-    } catch {
-      setLog(prev => prev ? { ...prev, live: false } : null)
-    }
+    if (esRef.current) { esRef.current.close(); esRef.current = null }
   }
 
   useEffect(() => {
@@ -32,8 +19,34 @@ export function useLogStream(selectedJob: { queue: string; id: string } | null) 
     const { id } = selectedJob
     setLog({ jobId: id, lines: [], live: true })
 
-    fetchLog(id)
-    timerRef.current = setInterval(() => fetchLog(id), 2_000)
+    const es = new EventSource(`/api/logs/${encodeURIComponent(id)}/stream`)
+    esRef.current = es
+    const lines: string[] = []
+
+    es.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data)
+        if (data.line) {
+          lines.push(data.line)
+          const done = TERMINAL.test(data.line)
+          setLog({ jobId: id, lines: [...lines], live: !done, error: data.error })
+          if (done) stop()
+        } else if (data.done) {
+          setLog(prev => prev ? { ...prev, live: false } : null)
+          stop()
+        } else if (data.error) {
+          setLog({ jobId: id, lines, live: false, error: data.error })
+          stop()
+        }
+      } catch {
+        // ignore malformed SSE events
+      }
+    }
+
+    es.onerror = () => {
+      setLog(prev => prev ? { ...prev, live: false } : null)
+      stop()
+    }
 
     return stop
   }, [selectedJob?.queue, selectedJob?.id])

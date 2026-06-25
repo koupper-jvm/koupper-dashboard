@@ -181,7 +181,7 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
   const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const currentSessionId = useRef<string | null>(_initId)
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const pollRef = useRef<EventSource | null>(null)
   const sendTimeRef = useRef<number>(0)
 
   // Live elapsed timer — runs every 500ms while thinking
@@ -235,13 +235,13 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
     } catch {}
 
     return () => {
-      if (pollRef.current !== null) clearInterval(pollRef.current)
+      pollRef.current?.close()
     }
   }, [])
 
   function cancelPoll() {
     if (pollRef.current !== null) {
-      clearInterval(pollRef.current)
+      pollRef.current.close()
       pollRef.current = null
     }
   }
@@ -347,48 +347,40 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
 
   async function pollResponse(linesBeforeSend: number) {
     cancelPoll()
-    let attempts    = 0
     let lastSnap    = ''
     let stableCount = 0
     let lastRawLen  = linesBeforeSend
+    const lines: string[] = []
 
-    pollRef.current = setInterval(async () => {
-      if (++attempts > 150) {
-        cancelPoll()
-        setThinking(false)
-        localStorage.removeItem(PENDING_KEY)
-        return
-      }
+    const es = new EventSource('/api/logs/cortex-session/stream')
+    pollRef.current = es
+
+    es.onmessage = (event) => {
       try {
-        const res  = await fetch('/api/logs/cortex-session?queue=cortex')
-        const data = await res.json()
-        if (!data.lines) return
-        const rawLen = data.lines.length
-        if (rawLen <= linesBeforeSend) return
+        const data = JSON.parse(event.data)
+        if (data.line) {
+          lines.push(data.line)
+          lastRawLen = lines.length
+          if (lastRawLen <= linesBeforeSend) return
 
-        const newLines = (data.lines as string[]).slice(linesBeforeSend)
-        const response = cleanLogLines(newLines)
+          const newLines = lines.slice(linesBeforeSend)
+          const response = cleanLogLines(newLines)
+          if (response) setLiveTokensOut(Math.ceil(response.length / 3.5))
 
-        // Update live output token estimate from partial response
-        if (response) setLiveTokensOut(Math.ceil(response.length / 3.5))
+          if (response && newLines.some(l => l.includes('━━━'))) {
+            cancelPoll()
+            localStorage.removeItem(PENDING_KEY)
+            setThinking(false)
+            const meta = parseMeta(newLines, Date.now() - sendTimeRef.current)
+            setMessages(prev => [...prev, { role: 'cortex', text: response, meta }])
+            scrollDown()
+            const voiceText = stripMd(response)
+            if (voiceText) speak(voiceText)
+            return
+          }
 
-        // ━━━ divider marks end-of-response — show immediately
-        if (response && newLines.some(l => l.includes('━━━'))) {
-          cancelPoll()
-          localStorage.removeItem(PENDING_KEY)
-          setThinking(false)
-          const meta = parseMeta(newLines, Date.now() - sendTimeRef.current)
-          setMessages(prev => [...prev, { role: 'cortex', text: response, meta }])
-          scrollDown()
-          const voiceText = stripMd(response)
-          if (voiceText) speak(voiceText)
-          return
-        }
-
-        // Fallback: stability detection
-        if (response && response === lastSnap) {
-          if (rawLen === lastRawLen) {
-            if (++stableCount >= 3) {
+          if (response && response === lastSnap) {
+            if (lastRawLen === lastRawLen && ++stableCount >= 3) {
               cancelPoll()
               localStorage.removeItem(PENDING_KEY)
               setThinking(false)
@@ -399,15 +391,24 @@ export function CortexChat({ onJobSelect, onSpeak, onStop }: Props) {
               if (voiceText) speak(voiceText)
             }
           } else {
-            stableCount = 0
+            lastSnap = response; stableCount = 0
           }
-        } else {
-          lastSnap    = response
-          stableCount = 0
+        } else if (data.done) {
+          cancelPoll()
+          setThinking(false)
         }
-        lastRawLen = rawLen
       } catch {}
-    }, 2000)
+    }
+
+    es.onerror = () => { cancelPoll(); setThinking(false) }
+
+    // Timeout after 5 minutes
+    setTimeout(() => {
+      if (es.readyState !== EventSource.CLOSED) {
+        cancelPoll()
+        setThinking(false)
+      }
+    }, 300_000)
   }
 
   async function send() {
