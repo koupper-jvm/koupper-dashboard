@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
-import { Server, Wifi, WifiOff, Clock, Plus, Trash2, X, Play, FolderOpen, RefreshCw, Pencil } from 'lucide-react'
+import { Server, Wifi, WifiOff, Clock, Plus, Trash2, X, Play, FolderOpen, RefreshCw, Pencil, Info } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import type { NodeInfo } from '../hooks/useNodes'
 
@@ -11,26 +11,27 @@ const AGENT_INFO: Record<string, { label: string; desc: string }> = {
   RssFeedAgent:        { label: 'RSS',        desc: 'Descarga e indexa feeds RSS' },
   KnowledgeQueryAgent: { label: 'Query',      desc: 'Responde preguntas desde la base de conocimiento' },
   HeartbeatAgent:      { label: 'Heartbeat',  desc: 'Reporta salud del nodo al central cada N segundos' },
+  NodeHeartbeatAgent:  { label: 'Metrics',    desc: 'Reporta CPU/RAM/disco/load/temp al central cada 30s' },
 }
 
 const ROLES = [
   {
+    value: 'monitor',
+    label: 'Monitor',
+    desc: 'Reporta métricas de hardware cada 30s — sin carga de trabajo adicional',
+    installs: ['NodeHeartbeatAgent'],
+  },
+  {
     value: 'indexer',
     label: 'Indexer',
-    desc: 'Vigila y cataloga archivos del workspace',
-    installs: ['FileIndexerAgent'],
+    desc: 'Monitoreo + catálogo de archivos del workspace (NAS, disco externo, etc.)',
+    installs: ['NodeHeartbeatAgent', 'FileIndexerAgent'],
   },
   {
-    value: 'summarizer',
-    label: 'Summarizer',
-    desc: 'Indexa + resume + consume RSS feeds',
-    installs: ['FileIndexerAgent', 'SummarizerAgent', 'RssFeedAgent'],
-  },
-  {
-    value: 'full',
-    label: 'Full',
-    desc: 'Todos los agentes habilitados',
-    installs: ['FileIndexerAgent', 'SummarizerAgent', 'RssFeedAgent', 'KnowledgeQueryAgent', 'HeartbeatAgent'],
+    value: 'worker',
+    label: 'Worker',
+    desc: 'Nodo compute completo: indexa, resume con LLM local, ingiere RSS y responde queries',
+    installs: ['NodeHeartbeatAgent', 'FileIndexerAgent', 'SummarizerAgent', 'RssFeedAgent', 'KnowledgeQueryAgent'],
   },
 ]
 
@@ -70,23 +71,139 @@ function ProvisionModal({ onClose, onProvisioned }: {
   const { nodes } = useApp()
   const [form, setForm] = useState<ProvisionFormData>({
     host: '',
-    user: 'pi',
+    user: '',
     password: '',
-    port: '22',
-    role: 'indexer',
-    workspacePath: '/home/pi/files',
-    llmUrl: 'http://192.168.56.1:1234',
-    llmModel: 'qwen/qwen3-5-9b',
+    port: '',
+    role: 'monitor',
+    workspacePath: '',
+    llmUrl: '',
+    llmModel: '',
     centralUrl: '',
     force: false,
   })
   const [submitting, setSubmitting] = useState(false)
   const [dupError, setDupError] = useState<string | null>(null)
-  const [hostError, setHostError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof ProvisionFormData, string>>>({})
+  const [nodeTest, setNodeTest] = useState<{ state: 'idle' | 'testing' | 'ok' | 'err'; msg: string }>({ state: 'idle', msg: '' })
+  const [nodeDirs, setNodeDirs] = useState<string[]>([])
+  const [llmModels, setLlmModels] = useState<string[]>([])
+  const [llmUrlStatus, setLlmUrlStatus] = useState<'idle' | 'loading' | 'ok' | 'err'>('idle')
+  const [llmUrlMsg, setLlmUrlMsg] = useState('')
+
+  const llmRequired = form.role === 'worker'
+  const workspaceRequired = form.role !== 'monitor'
+
+  function validateUrl(url: string): string | null {
+    if (!url) return null
+    try {
+      const u = new URL(url)
+      if (!['http:', 'https:'].includes(u.protocol)) return 'Debe ser http:// o https://'
+      return null
+    } catch { return 'URL inválida — usa http://ip:puerto' }
+  }
+
+  function validatePort(port: string): string | null {
+    if (!port) return null
+    const n = parseInt(port, 10)
+    if (isNaN(n) || n < 1 || n > 65535) return 'Puerto inválido (1-65535)'
+    return null
+  }
+
+  function setFieldError(field: keyof ProvisionFormData, err: string | null) {
+    setFieldErrors(prev => { const n = { ...prev }; if (err) n[field] = err; else delete n[field]; return n })
+  }
+
+  async function fetchModels(url: string) {
+    if (!url || validateUrl(url)) return
+    setLlmUrlStatus('loading'); setLlmUrlMsg(''); setLlmModels([])
+    try {
+      const d = await fetch('/api/llm-models', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      }).then(r => r.json())
+      if (d.ok && d.models?.length) {
+        setLlmModels(d.models)
+        setLlmUrlStatus('ok'); setLlmUrlMsg(`${d.models.length} modelos`)
+        if (!form.llmModel && d.models.length === 1) set('llmModel', d.models[0])
+      } else {
+        setLlmUrlStatus('err'); setLlmUrlMsg(d.error ?? 'Sin modelos disponibles')
+      }
+    } catch (e: any) { setLlmUrlStatus('err'); setLlmUrlMsg(e.message ?? 'No se pudo conectar') }
+  }
+
+  function validateAll(): boolean {
+    const errs: Partial<Record<keyof ProvisionFormData, string>> = {}
+    if (!form.host.trim()) errs.host = 'Host requerido'
+    else { const e = validateHostFormat(form.host.trim()); if (e) errs.host = e }
+    if (!form.user.trim()) errs.user = 'Usuario requerido'
+    if (!form.password.trim()) errs.password = 'Contraseña requerida'
+    const portErr = validatePort(form.port); if (portErr) errs.port = portErr
+    if (workspaceRequired && !form.workspacePath.trim()) errs.workspacePath = 'Directorio requerido para este rol'
+    if (llmRequired) {
+      if (!form.llmUrl.trim()) errs.llmUrl = 'URL del LLM requerida para rol worker'
+      else { const e = validateUrl(form.llmUrl); if (e) errs.llmUrl = e }
+      if (!form.llmModel.trim()) errs.llmModel = 'Modelo requerido para rol worker'
+    } else if (form.llmUrl.trim()) {
+      const e = validateUrl(form.llmUrl); if (e) errs.llmUrl = e
+    }
+    if (form.centralUrl.trim()) {
+      const e = validateUrl(form.centralUrl); if (e) errs.centralUrl = e
+    }
+    setFieldErrors(errs)
+    return Object.keys(errs).length === 0
+  }
+
+  async function testNode() {
+    const host = form.host.trim()
+    const user = form.user.trim()
+    const pass = form.password.trim()
+    if (!host || !user || !pass) return
+    setNodeTest({ state: 'testing', msg: '' })
+    try {
+      // Encola un job de prueba SSH (action=run con echo) y espera el resultado
+      const res = await fetch('/api/run-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'NodeProvisionerAgent',
+          queue: 'default',
+          input: JSON.stringify({ action: 'test', host, user, password: pass, port: parseInt(form.port, 10) || 22 }),
+        }),
+      })
+      const data = await res.json()
+      if (!data.ok) { setNodeTest({ state: 'err', msg: data.error ?? 'error encolando job' }); return }
+      // Poll /api/jobs/detail/:id hasta 45s
+      const jobId = data.jobId
+      for (let i = 0; i < 45; i++) {
+        await new Promise(r => setTimeout(r, 1000))
+        const detail = await fetch(`/api/jobs/detail/${encodeURIComponent(jobId)}`).then(r => r.json()).catch(() => null)
+        if (!detail?.found) continue
+        const job = detail.job
+        if (job.status === 'FAILED' || job.status === 'DEAD') {
+          setNodeTest({ state: 'err', msg: 'SSH falló — verifica credenciales' }); return
+        }
+        // _cached=true means the job file is gone (processed); status field is absent for DONE jobs
+        const isDone = job.status === 'DONE' || job._cached
+        if (isDone) {
+          const raw = job.result
+          const result = typeof raw === 'string' ? (() => { try { return JSON.parse(raw) } catch { return null } })() : raw
+          if (result?.success) {
+            setNodeTest({ state: 'ok', msg: result.steps?.[0] ?? 'SSH conectado' })
+            if (Array.isArray(result.dirs) && result.dirs.length) setNodeDirs(result.dirs)
+          } else if (result) setNodeTest({ state: 'err', msg: result.error ?? 'credenciales incorrectas' })
+          else setNodeTest({ state: 'err', msg: 'SSH no respondió correctamente' })
+          return
+        }
+      }
+      setNodeTest({ state: 'err', msg: 'timeout — sin respuesta' })
+    } catch (e: any) {
+      setNodeTest({ state: 'err', msg: e.message ?? 'error de red' })
+    }
+  }
 
   function set(field: keyof ProvisionFormData, value: string | boolean) {
     setForm(f => ({ ...f, [field]: value }))
-    if (field === 'host') { setDupError(null); setHostError(null) }
+    if (field === 'host') { setDupError(null); setFieldError('host', null) }
   }
 
   function validateHostFormat(host: string): string | null {
@@ -105,15 +222,12 @@ function ProvisionModal({ onClose, onProvisioned }: {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (!validateAll()) return
     const host = form.host.trim()
-
-    const fmtErr = validateHostFormat(host)
-    if (fmtErr) { setHostError(fmtErr); return }
 
     const existing = nodes.find(n => n.host === host)
     if (existing) {
-      setDupError(`Ya registrado como "${existing.host}"`)
-      return
+      setDupError(`Ya registrado como "${existing.host}"`); return
     }
 
     setSubmitting(true)
@@ -124,19 +238,19 @@ function ProvisionModal({ onClose, onProvisioned }: {
         body: JSON.stringify({
           name: 'NodeProvisionerAgent',
           queue: 'default',
-          input: {
+          input: JSON.stringify({
             action: 'install',
             host,
             user: form.user,
-            password: form.password || undefined,
+            ...(form.password ? { password: form.password } : {}),
             port: parseInt(form.port, 10) || 22,
             role: form.role,
-            workspacePath: form.workspacePath || undefined,
-            llmUrl: form.llmUrl,
-            llmModel: form.llmModel,
-            centralUrl: form.centralUrl || 'http://192.168.1.19:18083',
-            force: form.force,
-          },
+            ...(form.workspacePath ? { workspacePath: form.workspacePath } : {}),
+            ...(form.llmUrl    ? { llmUrl:    form.llmUrl }    : {}),
+            ...(form.llmModel  ? { llmModel:  form.llmModel }  : {}),
+            ...(form.centralUrl ? { centralUrl: form.centralUrl } : {}),
+            ...(form.force ? { force: true } : {}),
+          }),
         }),
       })
       const data = await res.json()
@@ -157,46 +271,74 @@ function ProvisionModal({ onClose, onProvisioned }: {
         </div>
         <form onSubmit={handleSubmit}>
           <div className="modal-body">
+            <p style={{ fontSize: 11, color: 'var(--muted)', margin: '0 0 10px', textAlign: 'right' }}>
+              <span style={{ color: '#f87171' }}>*</span> Campo requerido
+            </p>
+
+            {/* Host */}
             <div className="modal-field">
-              <label className="modal-label">Host (IP o hostname) *</label>
+              <label className="modal-label">Host (IP o hostname) <span style={{ color: '#f87171' }}>*</span></label>
               <input className="modal-input" value={form.host}
-                onChange={e => set('host', e.target.value)}
-                onBlur={e => { const err = validateHostFormat(e.target.value.trim()); setHostError(err) }}
-                placeholder="192.168.1.100" required
-                style={(dupError || hostError) ? { borderColor: '#ff007a' } : undefined} />
-              {dupError && (
-                <span style={{ fontSize: 11, color: '#ff007a', marginTop: 4, display: 'block' }}>{dupError}</span>
-              )}
-              {hostError && !dupError && (
-                <span style={{ fontSize: 11, color: '#ff007a', marginTop: 4, display: 'block' }}>{hostError}</span>
-              )}
+                onChange={e => { set('host', e.target.value); setNodeTest({ state: 'idle', msg: '' }); setDupError(null); setFieldError('host', null) }}
+                onBlur={e => { const v = e.target.value.trim(); setFieldError('host', validateHostFormat(v)) }}
+                placeholder="192.168.1.100"
+                style={(dupError || fieldErrors.host) ? { borderColor: '#f87171' } : undefined} />
+              {dupError && <span className="field-error">{dupError}</span>}
+              {fieldErrors.host && !dupError && <span className="field-error">{fieldErrors.host}</span>}
             </div>
+
+            {/* User + Port */}
             <div className="modal-row">
               <div className="modal-field">
-                <label className="modal-label">Usuario SSH</label>
-                <input className="modal-input" value={form.user} onChange={e => set('user', e.target.value)}
-                  placeholder="pi" />
+                <label className="modal-label">Usuario SSH <span style={{ color: '#f87171' }}>*</span></label>
+                <input className="modal-input" value={form.user}
+                  onChange={e => { set('user', e.target.value); setFieldError('user', null) }}
+                  onBlur={e => setFieldError('user', !e.target.value.trim() ? 'Usuario requerido' : null)}
+                  placeholder="pi"
+                  style={fieldErrors.user ? { borderColor: '#f87171' } : undefined} />
+                {fieldErrors.user && <span className="field-error">{fieldErrors.user}</span>}
               </div>
               <div className="modal-field">
                 <label className="modal-label">Puerto SSH</label>
-                <input className="modal-input" value={form.port} onChange={e => set('port', e.target.value)}
-                  placeholder="22" />
+                <input className="modal-input" value={form.port}
+                  onChange={e => { set('port', e.target.value); setFieldError('port', null) }}
+                  onBlur={e => setFieldError('port', validatePort(e.target.value))}
+                  placeholder="22"
+                  style={fieldErrors.port ? { borderColor: '#f87171' } : undefined} />
+                {fieldErrors.port && <span className="field-error">{fieldErrors.port}</span>}
               </div>
             </div>
+
+            {/* Password */}
             <div className="modal-field">
-              <label className="modal-label">Contraseña SSH</label>
+              <label className="modal-label">Contraseña SSH <span style={{ color: '#f87171' }}>*</span></label>
               <input className="modal-input" type="password" value={form.password}
-                onChange={e => set('password', e.target.value)} placeholder="••••••••" />
+                onChange={e => { set('password', e.target.value); setFieldError('password', null) }}
+                onBlur={e => setFieldError('password', !e.target.value.trim() ? 'Contraseña requerida' : null)}
+                placeholder="••••••••"
+                style={fieldErrors.password ? { borderColor: '#f87171' } : undefined} />
+              {fieldErrors.password && <span className="field-error">{fieldErrors.password}</span>}
             </div>
 
-            {/* Role selector */}
+            {/* SSH test */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <button type="button" className="node-action-btn node-action-primary"
+                disabled={!form.host.trim() || !form.user.trim() || !form.password.trim() || nodeTest.state === 'testing'}
+                onClick={testNode} style={{ fontSize: 11, padding: '4px 10px' }}>
+                {nodeTest.state === 'testing' ? '⟳ Probando SSH…' : 'Probar conexión SSH'}
+              </button>
+              {nodeTest.state === 'ok'  && <span style={{ fontSize: 11, color: '#4ade80' }}>✓ {nodeTest.msg}</span>}
+              {nodeTest.state === 'err' && <span style={{ fontSize: 11, color: '#f87171' }}>✗ {nodeTest.msg}</span>}
+            </div>
+
+            {/* Role */}
             <div className="modal-field">
-              <label className="modal-label">Rol del nodo</label>
+              <label className="modal-label">Rol del nodo <span style={{ color: '#f87171' }}>*</span></label>
               <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
                 {ROLES.map(r => (
                   <button key={r.value} type="button"
                     className={`run-modal-tab ${form.role === r.value ? 'active' : ''}`}
-                    onClick={() => set('role', r.value)}>
+                    onClick={() => { set('role', r.value); setFieldErrors(prev => { const n = { ...prev }; delete n.llmUrl; delete n.llmModel; return n }) }}>
                     {r.label}
                   </button>
                 ))}
@@ -204,49 +346,117 @@ function ProvisionModal({ onClose, onProvisioned }: {
               <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 4 }}>{selectedRole.desc}</div>
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                 {selectedRole.installs.map(a => (
-                  <span key={a} style={{
-                    fontSize: 10, padding: '2px 6px', borderRadius: 4,
-                    background: 'rgba(99,179,237,0.12)', color: 'var(--accent)', fontFamily: 'var(--mono)'
-                  }}>{a}</span>
+                  <span key={a} style={{ fontSize: 10, padding: '2px 6px', borderRadius: 4, background: 'rgba(99,179,237,0.12)', color: 'var(--accent)', fontFamily: 'var(--mono)' }}>{a}</span>
                 ))}
               </div>
             </div>
 
             {/* Workspace */}
             <div className="modal-field">
-              <label className="modal-label">Workspace (directorio a indexar)</label>
-              <input className="modal-input" value={form.workspacePath} onChange={e => set('workspacePath', e.target.value)}
-                placeholder="/home/pi/files" />
+              <label className="modal-label">
+                Workspace (directorio a indexar)
+                {workspaceRequired && <span style={{ color: '#f87171' }}> *</span>}
+              </label>
+              <input className="modal-input" value={form.workspacePath}
+                onChange={e => { set('workspacePath', e.target.value); setFieldError('workspacePath', null) }}
+                onBlur={e => setFieldError('workspacePath', workspaceRequired && !e.target.value.trim() ? 'Directorio requerido para este rol' : null)}
+                placeholder="/home/pi/files"
+                style={fieldErrors.workspacePath ? { borderColor: '#f87171' } : undefined} />
+              {fieldErrors.workspacePath && <span className="field-error">{fieldErrors.workspacePath}</span>}
+              {nodeDirs.length > 0 && !fieldErrors.workspacePath && (
+                <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  <span style={{ fontSize: 10, color: 'var(--muted)', alignSelf: 'center' }}>Del nodo:</span>
+                  {nodeDirs.map(d => (
+                    <button key={d} type="button"
+                      onClick={() => { set('workspacePath', d); setFieldError('workspacePath', null) }}
+                      style={{ fontSize: 10, padding: '2px 8px', borderRadius: 4, border: '1px solid var(--border)', background: form.workspacePath === d ? 'rgba(99,179,237,0.18)' : 'transparent', color: form.workspacePath === d ? 'var(--accent)' : 'var(--muted)', cursor: 'pointer', fontFamily: 'var(--mono)' }}>
+                      {d}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {nodeDirs.length === 0 && nodeTest.state !== 'ok' && (
+                <span style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4, display: 'block' }}>
+                  Haz el test SSH para ver las carpetas disponibles del nodo
+                </span>
+              )}
             </div>
 
-            <div className="modal-row">
-              <div className="modal-field">
-                <label className="modal-label">LAN LLM URL</label>
-                <input className="modal-input" value={form.llmUrl} onChange={e => set('llmUrl', e.target.value)}
-                  placeholder="http://192.168.56.1:1234" />
-              </div>
-              <div className="modal-field">
-                <label className="modal-label">Modelo LLM</label>
-                <input className="modal-input" value={form.llmModel} onChange={e => set('llmModel', e.target.value)}
-                  placeholder="qwen/qwen3-5-9b" />
-              </div>
-            </div>
+            {/* LLM URL */}
             <div className="modal-field">
-              <label className="modal-label">CORTEX Central URL (opcional)</label>
-              <input className="modal-input" value={form.centralUrl} onChange={e => set('centralUrl', e.target.value)}
-                placeholder="http://192.168.1.19:18083" />
+              <label className="modal-label">
+                LAN LLM URL {llmRequired && <span style={{ color: '#f87171' }}>*</span>}
+              </label>
+              <input className="modal-input" value={form.llmUrl}
+                onChange={e => { set('llmUrl', e.target.value); setFieldError('llmUrl', null); setLlmModels([]); setLlmUrlStatus('idle') }}
+                onBlur={e => {
+                  const v = e.target.value.trim()
+                  const err = llmRequired && !v ? 'URL del LLM requerida para rol worker' : validateUrl(v)
+                  setFieldError('llmUrl', err)
+                  if (v && !err) fetchModels(v)
+                }}
+                placeholder="http://192.168.1.14:1234"
+                style={fieldErrors.llmUrl ? { borderColor: '#f87171' } : llmUrlStatus === 'ok' ? { borderColor: '#4ade80' } : llmUrlStatus === 'err' ? { borderColor: '#f87171' } : undefined} />
+              {fieldErrors.llmUrl && <span className="field-error">{fieldErrors.llmUrl}</span>}
+              {!fieldErrors.llmUrl && llmUrlStatus === 'loading' && <span style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4, display: 'block' }}>⟳ Conectando al servidor LLM…</span>}
+              {!fieldErrors.llmUrl && llmUrlStatus === 'ok'      && <span style={{ fontSize: 10, color: '#4ade80', marginTop: 4, display: 'block' }}>✓ Conectado — {llmUrlMsg}</span>}
+              {!fieldErrors.llmUrl && llmUrlStatus === 'err'     && <span style={{ fontSize: 10, color: '#f87171', marginTop: 4, display: 'block' }}>✗ {llmUrlMsg}</span>}
             </div>
+
+            {/* LLM Model — select if models loaded, else input */}
+            <div className="modal-field">
+              <label className="modal-label">
+                Modelo LLM {llmRequired && <span style={{ color: '#f87171' }}>*</span>}
+              </label>
+              {llmModels.length > 0 ? (
+                <select className="modal-input" value={form.llmModel}
+                  onChange={e => { set('llmModel', e.target.value); setFieldError('llmModel', null) }}
+                  style={fieldErrors.llmModel ? { borderColor: '#f87171' } : undefined}>
+                  <option value="">— selecciona un modelo —</option>
+                  {llmModels.map(m => <option key={m} value={m}>{m}</option>)}
+                </select>
+              ) : (
+                <input className="modal-input" value={form.llmModel}
+                  onChange={e => { set('llmModel', e.target.value); setFieldError('llmModel', null) }}
+                  onBlur={e => setFieldError('llmModel', llmRequired && !e.target.value.trim() ? 'Modelo requerido para rol worker' : null)}
+                  placeholder="google/gemma-4-12b"
+                  style={fieldErrors.llmModel ? { borderColor: '#f87171' } : undefined} />
+              )}
+              {fieldErrors.llmModel && <span className="field-error">{fieldErrors.llmModel}</span>}
+            </div>
+
+            {/* Central URL */}
+            <div className="modal-field">
+              <label className="modal-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                CORTEX Central URL
+                <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }} className="info-tip">
+                  <Info size={12} style={{ color: 'var(--muted)', cursor: 'default' }} />
+                  <span className="info-tip-bubble">
+                    URL del servidor CORTEX principal (este servidor).<br />
+                    El nodo remoto la usará para enviar heartbeats y resultados de vuelta al hub central.<br />
+                    Déjalo vacío si el nodo opera de forma independiente.
+                  </span>
+                </span>
+              </label>
+              <input className="modal-input" value={form.centralUrl}
+                onChange={e => { set('centralUrl', e.target.value); setFieldError('centralUrl', null) }}
+                onBlur={e => setFieldError('centralUrl', validateUrl(e.target.value.trim()))}
+                placeholder="http://192.168.1.19:18083"
+                style={fieldErrors.centralUrl ? { borderColor: '#f87171' } : undefined} />
+              {fieldErrors.centralUrl && <span className="field-error">{fieldErrors.centralUrl}</span>}
+            </div>
+
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, cursor: 'pointer', userSelect: 'none' }}>
               <input type="checkbox" checked={form.force} onChange={e => set('force', e.target.checked)}
                 style={{ accentColor: 'var(--accent)', width: 14, height: 14 }} />
               <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                Forzar reinstalación <span style={{ color: 'var(--danger, #f87171)' }}>(sobreescribe JARs aunque ya estén instalados)</span>
+                Forzar reinstalación <span style={{ color: '#f87171' }}>(sobreescribe JARs aunque ya estén instalados)</span>
               </span>
             </label>
           </div>
           <div className="modal-footer">
             <button type="button" className="modal-cancel" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="modal-submit" disabled={submitting || !form.host.trim() || !!dupError || !!hostError}>
+            <button type="submit" className="modal-submit" disabled={submitting || !!dupError}>
               {submitting ? 'Iniciando…' : 'Provision'}
             </button>
           </div>
@@ -296,13 +506,13 @@ function RunScriptModal({ node, onClose }: { node: NodeInfo; onClose: () => void
       body: JSON.stringify({
         name: 'NodeProvisionerAgent',
         queue: 'default',
-        input: {
+        input: JSON.stringify({
           action: 'run',
           host: node.host,
           user,
           scriptName: scriptName.replace(/\.kts$/, ''),
           ...(key ? { keyPath: key } : { password: pass }),
-        },
+        }),
       }),
     })
     return res.json()
@@ -426,8 +636,9 @@ function RunScriptModal({ node, onClose }: { node: NodeInfo; onClose: () => void
 
 function nodeEffectiveStatus(node: NodeInfo): 'ready' | 'stale' | 'offline' {
   if (node.status === 'uninstalled') return 'offline'
-  if (!node.registeredAt) return 'stale'
-  const ageMs = Date.now() - new Date(node.registeredAt).getTime()
+  const lastSeen = node.lastSeenAt ?? node.registeredAt
+  if (!lastSeen) return 'stale'
+  const ageMs = Date.now() - new Date(lastSeen).getTime()
   if (ageMs > 10 * 60 * 1000) return 'stale'
   return 'ready'
 }
@@ -473,12 +684,12 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'NodeProvisionerAgent', queue: 'default',
-        input: {
+        input: JSON.stringify({
           action: 'uninstall',
           host: node.host,
-          user: node.sshUser || 'pi',
+          user: node.sshUser || '',
           ...(node.sshKeyPath ? { keyPath: node.sshKeyPath } : {}),
-        },
+        }),
       }),
     }).catch(() => {})
     setActioning(false)
@@ -510,7 +721,7 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
         <div className="node-card-info">
           <div className="node-card-host">{node.host}</div>
           <div className={`node-card-status-text ${isReady ? 'text-green' : 'text-muted'}`}>
-            {isStale ? `last seen ${timeAgo(node.registeredAt)}` : node.status}
+            {isStale ? `last seen ${timeAgo(node.lastSeenAt ?? node.registeredAt)}` : node.status}
           </div>
         </div>
         <span className={`node-status-chip ${chipClass}`}>{chipLabel}</span>
@@ -553,10 +764,40 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
                 </div>
               </div>
             )}
+            {node.metrics && (
+              <div className="node-metrics" style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="node-metrics-title">Hardware</div>
+                <div className="node-metric-row">
+                  <span className="node-metric-label">CPU</span>
+                  <div className="node-metric-bar">
+                    <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.cpuPercent)}%`, background: node.metrics.cpuPercent > 80 ? 'var(--accent-2)' : 'var(--accent)' }} />
+                  </div>
+                  <span className="node-metric-val">{Math.round(node.metrics.cpuPercent)}%</span>
+                </div>
+                <div className="node-metric-row">
+                  <span className="node-metric-label">RAM</span>
+                  <div className="node-metric-bar">
+                    <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.ramUsedPercent)}%`, background: node.metrics.ramUsedPercent > 80 ? 'var(--accent-2)' : 'var(--green)' }} />
+                  </div>
+                  <span className="node-metric-val">{Math.round(node.metrics.ramUsedPercent)}%</span>
+                </div>
+                <div className="node-metric-row">
+                  <span className="node-metric-label">Disk</span>
+                  <div className="node-metric-bar">
+                    <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.diskUsedPercent)}%`, background: node.metrics.diskUsedPercent > 80 ? 'var(--accent-2)' : '#a78bfa' }} />
+                  </div>
+                  <span className="node-metric-val">{Math.round(node.metrics.diskUsedPercent)}%</span>
+                </div>
+                <div className="node-metrics-sub">
+                  Load: {node.metrics.load1m.toFixed(1)} / {node.metrics.load5m.toFixed(1)} / {node.metrics.load15m.toFixed(1)}
+                  {node.metrics.temperatureC > 0 && ` · ${node.metrics.temperatureC}°C`}
+                </div>
+              </div>
+            )}
             {node.registeredAt && (
               <div className="node-meta-row" style={{ marginTop: 6 }}>
                 <Clock size={13} />
-                <span>Visto {timeAgo(node.registeredAt)}</span>
+                <span>Visto {timeAgo(node.lastSeenAt ?? node.registeredAt)}</span>
               </div>
             )}
           </div>
@@ -626,10 +867,10 @@ function EditNodeModal({ node, onClose, onSaved }: {
 }) {
   const [form, setForm] = useState({
     host:          node.host ?? '',
-    role:          node.role ?? 'indexer',
+    role:          node.role ?? 'monitor',
     workspacePath: node.workspacePath ?? '',
     sshUser:       node.sshUser ?? '',
-    sshPassword:   node.sshPassword ?? '',
+    sshPassword:   '',
     sshKeyPath:    node.sshKeyPath ?? '',
     llmUrl:        node.llmUrl ?? '',
     llmModel:      node.llmModel ?? '',
@@ -742,11 +983,20 @@ function EditNodeModal({ node, onClose, onSaved }: {
 function PendingNodeCard({ host, jobId, onDismiss }: { host: string; jobId: string; onDismiss: () => void }) {
   const navigate = useNavigate()
   const { setSelectedJob, snapshot } = useApp()
+  const [timedOut, setTimedOut] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setTimedOut(true), 20_000)
+    return () => clearTimeout(t)
+  }, [])
   const job = snapshot?.jobs.find(j => j.id === jobId) ?? null
   const jobStatus = job?.status ?? null
-  const resultSuccess = job?.result ? (() => { try { const r = JSON.parse(job.result); return r?.success !== false } catch { return true } })() : true
-  const failed = jobStatus === 'FAILED' || jobStatus === 'DEAD' || (jobStatus === 'DONE' && !resultSuccess)
-  const errorMsg = (!resultSuccess && job?.result) ? (() => { try { return JSON.parse(job.result)?.error ?? '' } catch { return '' } })() : ''
+  // If result isn't valid JSON with success:true, treat as failed
+  const resultSuccess = job?.result
+    ? (() => { try { const r = JSON.parse(job.result); return r?.success === true } catch { return false } })()
+    : true
+  // Also failed if job disappeared from snapshot after 20s (means it finished but node never appeared)
+  const failed = jobStatus === 'FAILED' || jobStatus === 'DEAD' || (jobStatus === 'DONE' && !resultSuccess) || (timedOut && !job)
+  const errorMsg = job?.result ? (() => { try { return JSON.parse(job.result)?.error ?? '' } catch { return job.result.slice(0, 120) } })() : (timedOut && !job ? 'Job no encontrado — puede haber fallado' : '')
 
   return (
     <div className="node-card"
