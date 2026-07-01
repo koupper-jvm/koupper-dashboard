@@ -35,12 +35,32 @@ import { NodesPage }     from './pages/NodesPage'
 import { CalendarPage }  from './pages/CalendarPage'
 import { LogsPage }      from './pages/LogsPage'
 import { ProvidersPage } from './pages/ProvidersPage'
-import { SetupPage }     from './pages/SetupPage'
+import { SetupPage }       from './pages/SetupPage'
+import { ExtensionsPage }  from './pages/ExtensionsPage'
+import BrainGraph from './pages/BrainPage'
 import './index.css'
+
+function useWorkerHealth() {
+  const [workerAlive, setWorkerAlive] = useState<boolean | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    async function check() {
+      try {
+        const d = await fetch('/api/health').then(r => r.json())
+        if (!cancelled) setWorkerAlive(d.workerAlive ?? true)
+      } catch { if (!cancelled) setWorkerAlive(null) }
+    }
+    check()
+    const t = setInterval(check, 15_000)
+    return () => { cancelled = true; clearInterval(t) }
+  }, [])
+  return workerAlive
+}
 
 function Shell() {
   const { snapshot, chatOpen, setChatOpen, setSelectedJob, voiceMuted, toggleMute } = useApp()
   const navigate = useNavigate()
+  const workerAlive = useWorkerHealth()
 
   useEffect(() => {
     if (!snapshot) return
@@ -54,7 +74,7 @@ function Shell() {
 
   function handleToggleMute() {
     if (voiceMuted) {
-      // Unmuting — stop any playing audio
+      // Unmuting — replay last greeting if nothing playing
     } else {
       voiceRef.current?.stop?.()
     }
@@ -89,6 +109,14 @@ function Shell() {
           </div>
         </div>
 
+        {/* Worker down banner */}
+        {workerAlive === false && (
+          <div style={{ background: '#7f1d1d', color: '#fca5a5', padding: '6px 16px', fontSize: 12, fontFamily: 'var(--mono)', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontWeight: 700 }}>● WORKER CAÍDO</span>
+            <span>— los jobs no se procesan. Reinicia desde el dashboard o ejecuta <code>koupper worker</code>.</span>
+          </div>
+        )}
+
         {/* Main content */}
         <div className="content-area">
           <ErrorBoundary>
@@ -100,7 +128,9 @@ function Shell() {
               <Route path="/providers" element={<ProvidersPage />} />
               <Route path="/calendar"  element={<CalendarPage />} />
               <Route path="/logs"     element={<LogsPage />} />
-              <Route path="/setup"    element={<SetupPage />} />
+              <Route path="/setup"       element={<SetupPage />} />
+              <Route path="/extensions" element={<ExtensionsPage />} />
+              <Route path="/brain"      element={<BrainGraph />} />
             </Routes>
           </ErrorBoundary>
         </div>
