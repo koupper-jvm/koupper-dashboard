@@ -5,7 +5,7 @@ import type { NodeInfo } from '../hooks/useNodes'
 const VOICE_MUTED_KEY  = 'cortex-voice-muted'
 const CHAT_OPEN_KEY   = 'cortex-chat-open'
 
-export interface PendingProvision { host: string; jobId: string }
+export interface PendingProvision { host: string; jobId: string; addedAt: number }
 
 interface AppCtx {
   snapshot: SwarmSnapshot | null

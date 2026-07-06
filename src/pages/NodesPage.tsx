@@ -43,18 +43,21 @@ function loadSshCreds(host: string): { user: string; keyPath?: string; password?
 
 function timeAgo(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime()
-  const m = Math.floor(diff / 60_000)
-  if (m < 1) return 'just now'
-  if (m < 60) return `${m}m ago`
+  const s = Math.floor(diff / 1_000)
+  if (s < 5) return 'ahora'
+  if (s < 120) return `${s}s`
+  const m = Math.floor(s / 60)
+  if (m < 60) return `${m}m`
   const h = Math.floor(m / 60)
-  if (h < 24) return `${h}h ago`
-  return `${Math.floor(h / 24)}d ago`
+  if (h < 24) return `${h}h`
+  return `${Math.floor(h / 24)}d`
 }
 
 interface ProvisionFormData {
   host: string
   user: string
   password: string
+  keyPath: string
   port: string
   role: string
   workspacePath: string
@@ -73,6 +76,7 @@ function ProvisionModal({ onClose, onProvisioned }: {
     host: '',
     user: '',
     password: '',
+    keyPath: '',
     port: '',
     role: 'monitor',
     workspacePath: '',
@@ -81,6 +85,10 @@ function ProvisionModal({ onClose, onProvisioned }: {
     centralUrl: '',
     force: false,
   })
+  const [serverUrl, setServerUrl] = useState<string | null>(null)
+  useEffect(() => {
+    fetch('/api/health').then(r => r.json()).then(d => { if (d.serverUrl) setServerUrl(d.serverUrl) }).catch(() => {})
+  }, [])
   const [submitting, setSubmitting] = useState(false)
   const [dupError, setDupError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof ProvisionFormData, string>>>({})
@@ -136,7 +144,7 @@ function ProvisionModal({ onClose, onProvisioned }: {
     if (!form.host.trim()) errs.host = 'Host requerido'
     else { const e = validateHostFormat(form.host.trim()); if (e) errs.host = e }
     if (!form.user.trim()) errs.user = 'Usuario requerido'
-    if (!form.password.trim()) errs.password = 'Contraseña requerida'
+    if (!form.password.trim() && !form.keyPath.trim()) errs.password = 'Contraseña o llave SSH requerida'
     const portErr = validatePort(form.port); if (portErr) errs.port = portErr
     if (workspaceRequired && !form.workspacePath.trim()) errs.workspacePath = 'Directorio requerido para este rol'
     if (llmRequired) {
@@ -243,6 +251,7 @@ function ProvisionModal({ onClose, onProvisioned }: {
             host,
             user: form.user,
             ...(form.password ? { password: form.password } : {}),
+            ...(form.keyPath  ? { keyPath:  form.keyPath  } : {}),
             port: parseInt(form.port, 10) || 22,
             role: form.role,
             ...(form.workspacePath ? { workspacePath: form.workspacePath } : {}),
@@ -309,21 +318,27 @@ function ProvisionModal({ onClose, onProvisioned }: {
               </div>
             </div>
 
-            {/* Password */}
+            {/* Password / Key */}
             <div className="modal-field">
               <label className="modal-label">Contraseña SSH <span style={{ color: '#f87171' }}>*</span></label>
               <input className="modal-input" type="password" value={form.password}
                 onChange={e => { set('password', e.target.value); setFieldError('password', null) }}
-                onBlur={e => setFieldError('password', !e.target.value.trim() ? 'Contraseña requerida' : null)}
+                onBlur={e => { if (!e.target.value.trim() && !form.keyPath.trim()) setFieldError('password', 'Contraseña o llave SSH requerida') }}
                 placeholder="••••••••"
                 style={fieldErrors.password ? { borderColor: '#f87171' } : undefined} />
               {fieldErrors.password && <span className="field-error">{fieldErrors.password}</span>}
+            </div>
+            <div className="modal-field">
+              <label className="modal-label">Llave SSH <span style={{ color: 'var(--muted)', fontWeight: 400 }}>(alternativa al password)</span></label>
+              <input className="modal-input" value={form.keyPath}
+                onChange={e => { set('keyPath', e.target.value); setFieldError('password', null) }}
+                placeholder="~/.ssh/id_rsa" />
             </div>
 
             {/* SSH test */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
               <button type="button" className="node-action-btn node-action-primary"
-                disabled={!form.host.trim() || !form.user.trim() || !form.password.trim() || nodeTest.state === 'testing'}
+                disabled={!form.host.trim() || !form.user.trim() || (!form.password.trim() && !form.keyPath.trim()) || nodeTest.state === 'testing'}
                 onClick={testNode} style={{ fontSize: 11, padding: '4px 10px' }}>
                 {nodeTest.state === 'testing' ? '⟳ Probando SSH…' : 'Probar conexión SSH'}
               </button>
@@ -363,7 +378,7 @@ function ProvisionModal({ onClose, onProvisioned }: {
                 placeholder="/home/pi/files"
                 style={fieldErrors.workspacePath ? { borderColor: '#f87171' } : undefined} />
               {fieldErrors.workspacePath && <span className="field-error">{fieldErrors.workspacePath}</span>}
-              {nodeDirs.length > 0 && !fieldErrors.workspacePath && (
+              {nodeDirs.length > 0 && (
                 <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                   <span style={{ fontSize: 10, color: 'var(--muted)', alignSelf: 'center' }}>Del nodo:</span>
                   {nodeDirs.map(d => (
@@ -438,11 +453,18 @@ function ProvisionModal({ onClose, onProvisioned }: {
                   </span>
                 </span>
               </label>
-              <input className="modal-input" value={form.centralUrl}
-                onChange={e => { set('centralUrl', e.target.value); setFieldError('centralUrl', null) }}
-                onBlur={e => setFieldError('centralUrl', validateUrl(e.target.value.trim()))}
-                placeholder="http://192.168.1.19:18083"
-                style={fieldErrors.centralUrl ? { borderColor: '#f87171' } : undefined} />
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input className="modal-input" value={form.centralUrl}
+                  onChange={e => { set('centralUrl', e.target.value); setFieldError('centralUrl', null) }}
+                  onBlur={e => setFieldError('centralUrl', validateUrl(e.target.value.trim()))}
+                  placeholder="http://192.168.1.19:18083"
+                  style={{ flex: 1, ...(fieldErrors.centralUrl ? { borderColor: '#f87171' } : {}) }} />
+                <button type="button" onClick={() => { set('centralUrl', serverUrl ?? window.location.origin); setFieldError('centralUrl', null) }}
+                  style={{ padding: '0 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted)', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                  title={serverUrl ?? window.location.origin}>
+                  Usar esta
+                </button>
+              </div>
               {fieldErrors.centralUrl && <span className="field-error">{fieldErrors.centralUrl}</span>}
             </div>
 
@@ -764,34 +786,43 @@ function NodeCard({ node, onProvision: _onProvision }: { node: NodeInfo; onProvi
                 </div>
               </div>
             )}
-            {node.metrics && (
+            {node.status !== 'uninstalled' && (
               <div className="node-metrics" style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div className="node-metrics-title">Hardware</div>
+                <div className="node-metrics-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  Hardware
+                  {!node.metrics && (
+                    <span style={{ fontSize: 10, color: 'var(--accent)', opacity: 0.6, fontFamily: 'var(--mono)', animation: 'pulse 2s ease-in-out infinite' }}>
+                      ⟳ aguardando heartbeat
+                    </span>
+                  )}
+                </div>
                 <div className="node-metric-row">
                   <span className="node-metric-label">CPU</span>
                   <div className="node-metric-bar">
-                    <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.cpuPercent)}%`, background: node.metrics.cpuPercent > 80 ? 'var(--accent-2)' : 'var(--accent)' }} />
+                    {node.metrics && <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.cpuPercent)}%`, background: node.metrics.cpuPercent > 80 ? 'var(--accent-2)' : 'var(--accent)' }} />}
                   </div>
-                  <span className="node-metric-val">{Math.round(node.metrics.cpuPercent)}%</span>
+                  <span className="node-metric-val" style={{ opacity: node.metrics ? 1 : 0.3 }}>{node.metrics ? `${Math.round(node.metrics.cpuPercent)}%` : '—'}</span>
                 </div>
                 <div className="node-metric-row">
                   <span className="node-metric-label">RAM</span>
                   <div className="node-metric-bar">
-                    <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.ramUsedPercent)}%`, background: node.metrics.ramUsedPercent > 80 ? 'var(--accent-2)' : 'var(--green)' }} />
+                    {node.metrics && <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.ramUsedPercent)}%`, background: node.metrics.ramUsedPercent > 80 ? 'var(--accent-2)' : 'var(--green)' }} />}
                   </div>
-                  <span className="node-metric-val">{Math.round(node.metrics.ramUsedPercent)}%</span>
+                  <span className="node-metric-val" style={{ opacity: node.metrics ? 1 : 0.3 }}>{node.metrics ? `${Math.round(node.metrics.ramUsedPercent)}%` : '—'}</span>
                 </div>
                 <div className="node-metric-row">
                   <span className="node-metric-label">Disk</span>
                   <div className="node-metric-bar">
-                    <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.diskUsedPercent)}%`, background: node.metrics.diskUsedPercent > 80 ? 'var(--accent-2)' : '#a78bfa' }} />
+                    {node.metrics && <div className="node-metric-fill" style={{ width: `${Math.min(100, node.metrics.diskUsedPercent)}%`, background: node.metrics.diskUsedPercent > 80 ? 'var(--accent-2)' : '#a78bfa' }} />}
                   </div>
-                  <span className="node-metric-val">{Math.round(node.metrics.diskUsedPercent)}%</span>
+                  <span className="node-metric-val" style={{ opacity: node.metrics ? 1 : 0.3 }}>{node.metrics ? `${Math.round(node.metrics.diskUsedPercent)}%` : '—'}</span>
                 </div>
-                <div className="node-metrics-sub">
-                  Load: {node.metrics.load1m.toFixed(1)} / {node.metrics.load5m.toFixed(1)} / {node.metrics.load15m.toFixed(1)}
-                  {node.metrics.temperatureC > 0 && ` · ${node.metrics.temperatureC}°C`}
-                </div>
+                {node.metrics && (
+                  <div className="node-metrics-sub">
+                    Load: {node.metrics.load1m.toFixed(1)} / {node.metrics.load5m.toFixed(1)} / {node.metrics.load15m.toFixed(1)}
+                    {node.metrics.temperatureC > 0 && ` · ${node.metrics.temperatureC}°C`}
+                  </div>
+                )}
               </div>
             )}
             {node.registeredAt && (
@@ -874,29 +905,92 @@ function EditNodeModal({ node, onClose, onSaved }: {
     sshKeyPath:    node.sshKeyPath ?? '',
     llmUrl:        node.llmUrl ?? '',
     llmModel:      node.llmModel ?? '',
+    centralUrl:    (node as any).centralUrl ?? '',
+    port:          '22',
+    force:         false,
   })
-  const [showPwd, setShowPwd] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [saved,  setSaved]  = useState(false)
+  const [serverUrl,     setServerUrl]     = useState<string | null>(null)
+  useEffect(() => {
+    fetch('/api/health').then(r => r.json()).then(d => { if (d.serverUrl) setServerUrl(d.serverUrl) }).catch(() => {})
+  }, [])
+  const [saving,        setSaving]        = useState(false)
+  const [reprovisioning,setReprovisioning]= useState(false)
+  const [status,        setStatus]        = useState<'idle'|'saved'|'reprovisioned'|'err'>('idle')
+  const [statusMsg,     setStatusMsg]     = useState('')
+  const [llmModels,     setLlmModels]     = useState<string[]>([])
+  const [llmUrlStatus,  setLlmUrlStatus]  = useState<'idle'|'loading'|'ok'|'err'>('idle')
+  const [llmUrlMsg,     setLlmUrlMsg]     = useState('')
 
-  function set(k: keyof typeof form, v: string) { setForm(f => ({ ...f, [k]: v })) }
+  const llmRequired     = form.role === 'worker'
+  const workspaceRequired = form.role !== 'monitor'
+
+  function set(k: keyof typeof form, v: string | boolean) { setForm(f => ({ ...f, [k]: v })) }
+
+  function validateUrl(url: string): string | null {
+    if (!url) return null
+    try { const u = new URL(url); return ['http:','https:'].includes(u.protocol) ? null : 'Debe ser http:// o https://' }
+    catch { return 'URL inválida' }
+  }
+
+  async function fetchModels(url: string) {
+    if (!url || validateUrl(url)) return
+    setLlmUrlStatus('loading'); setLlmModels([])
+    try {
+      const d = await fetch('/api/llm-models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }).then(r => r.json())
+      if (d.ok && d.models?.length) { setLlmModels(d.models); setLlmUrlStatus('ok'); setLlmUrlMsg(`${d.models.length} modelos`) }
+      else { setLlmUrlStatus('err'); setLlmUrlMsg(d.error ?? 'Sin modelos') }
+    } catch (e: any) { setLlmUrlStatus('err'); setLlmUrlMsg(e.message) }
+  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     setSaving(true)
-    const body: Record<string, string> = { host: node.host }
-    Object.entries(form).forEach(([k, v]) => { if (k !== 'host' && v.trim()) body[k] = v.trim() })
-    body.role = form.role
+    const body: Record<string, string | boolean> = { host: node.host, role: form.role }
     if (form.host.trim() && form.host.trim() !== node.host) body.newHost = form.host.trim()
-    const res = await fetch('/api/nodes/update', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).catch(() => null)
-    if (!res?.ok) { setSaving(false); return }
+    const fields = ['workspacePath','sshUser','sshPassword','sshKeyPath','llmUrl','llmModel'] as const
+    fields.forEach(k => { if (form[k].trim()) body[k] = form[k].trim() })
+    const res = await fetch('/api/nodes/update', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }).catch(() => null)
     setSaving(false)
-    setSaved(true)
+    if (!res?.ok) { setStatus('err'); setStatusMsg('Error guardando'); return }
+    onSaved(); setStatus('saved'); setTimeout(onClose, 800)
+  }
+
+  async function handleReprovision() {
+    if (!form.sshPassword.trim() && !form.sshKeyPath.trim()) {
+      setStatus('err'); setStatusMsg('Ingresa contraseña o llave SSH para reprovisionar'); return
+    }
+    setReprovisioning(true); setStatus('idle'); setStatusMsg('Conectando…')
+    // Save metadata
+    const body: Record<string, string | boolean> = { host: node.host, role: form.role }
+    if (form.host.trim() && form.host.trim() !== node.host) body.newHost = form.host.trim()
+    const fields = ['workspacePath','sshUser','sshPassword','sshKeyPath','llmUrl','llmModel'] as const
+    fields.forEach(k => { if (form[k].trim()) body[k] = form[k].trim() })
+    await fetch('/api/nodes/update', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) }).catch(() => null)
+    // Enqueue provisioning job
+    const host = form.host.trim() || node.host
+    const enqueue = await fetch('/api/run-agent', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        name: 'NodeProvisionerAgent', queue: 'default',
+        input: JSON.stringify({
+          action: 'install', host,
+          user:     form.sshUser || node.sshUser,
+          password: form.sshPassword  || undefined,
+          keyPath:  form.sshKeyPath   || undefined,
+          port:     parseInt(form.port, 10) || 22,
+          role:     form.role,
+          workspacePath: form.workspacePath,
+          llmUrl:        form.llmUrl,
+          llmModel:      form.llmModel,
+          centralUrl:    form.centralUrl,
+          ...(form.force ? { force: true } : {}),
+        }),
+      }),
+    }).then(r => r.json()).catch(() => null)
+    setReprovisioning(false)
+    if (!enqueue?.ok) { setStatus('err'); setStatusMsg(enqueue?.error ?? 'Error al encolar'); return }
     onSaved()
-    setTimeout(onClose, 800)
+    onClose()
   }
 
   return createPortal(
@@ -908,69 +1002,133 @@ function EditNodeModal({ node, onClose, onSaved }: {
         </div>
         <form onSubmit={handleSave}>
           <div className="modal-body">
-            <div className="modal-field">
-              <label className="modal-label">IP / Host</label>
-              <input className="modal-input" value={form.host} onChange={e => set('host', e.target.value)} placeholder="192.168.1.20" />
-            </div>
+
+            {/* Rol */}
             <div className="modal-field">
               <label className="modal-label">Rol</label>
               <div style={{ display: 'flex', gap: 6 }}>
                 {ROLES.map(r => (
-                  <button key={r.value} type="button"
-                    className={`run-modal-tab ${form.role === r.value ? 'active' : ''}`}
-                    onClick={() => set('role', r.value)}>
-                    {r.label}
-                  </button>
+                  <button key={r.value} type="button" className={`run-modal-tab ${form.role === r.value ? 'active' : ''}`}
+                    onClick={() => set('role', r.value)} title={r.desc}>{r.label}</button>
                 ))}
               </div>
+              <span style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4, display: 'block' }}>
+                {ROLES.find(r => r.value === form.role)?.desc}
+              </span>
             </div>
-            <div className="modal-field">
-              <label className="modal-label">Workspace</label>
-              <input className="modal-input" value={form.workspacePath} onChange={e => set('workspacePath', e.target.value)} placeholder="/home/pi/files" />
+
+            {/* Host + Puerto */}
+            <div className="modal-row">
+              <div className="modal-field" style={{ flex: 3 }}>
+                <label className="modal-label">IP / Host <span style={{ color: '#f87171' }}>*</span></label>
+                <input className="modal-input" value={form.host} onChange={e => set('host', e.target.value)} placeholder="192.168.1.20" />
+              </div>
+              <div className="modal-field" style={{ flex: 1 }}>
+                <label className="modal-label">Puerto</label>
+                <input className="modal-input" value={form.port} onChange={e => set('port', e.target.value)} placeholder="22" />
+              </div>
+            </div>
+
+            {/* SSH */}
+            <div style={{ padding: '8px 10px', background: 'rgba(251,191,36,0.07)', border: '1px solid rgba(251,191,36,0.25)', borderRadius: 6, fontSize: 11, color: '#fbbf24', marginBottom: 8 }}>
+              ⚠ La contraseña no se almacena. Ingrésala cada vez que quieras reprovisionar.
             </div>
             <div className="modal-row">
               <div className="modal-field">
-                <label className="modal-label">Usuario SSH</label>
+                <label className="modal-label">Usuario SSH <span style={{ color: '#f87171' }}>*</span></label>
                 <input className="modal-input" value={form.sshUser} onChange={e => set('sshUser', e.target.value)} placeholder="pi" />
               </div>
               <div className="modal-field">
-                <label className="modal-label">Password SSH</label>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    className="modal-input" style={{ paddingRight: 32, width: '100%', boxSizing: 'border-box' }}
-                    type={showPwd ? 'text' : 'password'}
-                    value={form.sshPassword}
-                    onChange={e => set('sshPassword', e.target.value)}
-                    placeholder="••••••••"
-                    autoComplete="new-password"
-                  />
-                  <button type="button" onClick={() => setShowPwd(v => !v)}
-                    style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)',
-                      background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 11, padding: '2px 4px' }}>
-                    {showPwd ? 'ocultar' : 'ver'}
-                  </button>
-                </div>
+                <label className="modal-label">Contraseña SSH <span style={{ color: '#fbbf24' }}>← requerida para reprovisionar</span></label>
+                <input className="modal-input" type="password" value={form.sshPassword}
+                  onChange={e => set('sshPassword', e.target.value)} placeholder="••••••••" autoComplete="new-password"
+                  style={!form.sshPassword.trim() && !form.sshKeyPath.trim() ? { borderColor: 'rgba(251,191,36,0.4)' } : undefined} />
               </div>
             </div>
             <div className="modal-field">
-              <label className="modal-label">Llave SSH <span style={{ color: 'var(--muted)', fontWeight: 400 }}>(opcional — alternativa al password)</span></label>
+              <label className="modal-label">Llave SSH <span style={{ color: 'var(--muted)', fontWeight: 400 }}>(alternativa al password)</span></label>
               <input className="modal-input" value={form.sshKeyPath} onChange={e => set('sshKeyPath', e.target.value)} placeholder="~/.ssh/id_rsa" />
             </div>
-            <div className="modal-row">
-              <div className="modal-field">
-                <label className="modal-label">LLM URL</label>
-                <input className="modal-input" value={form.llmUrl} onChange={e => set('llmUrl', e.target.value)} placeholder="http://192.168.1.x:1234" />
-              </div>
-              <div className="modal-field">
-                <label className="modal-label">Modelo LLM</label>
-                <input className="modal-input" value={form.llmModel} onChange={e => set('llmModel', e.target.value)} placeholder="qwen/qwen3-5-9b" />
+
+            {/* Workspace */}
+            <div className="modal-field">
+              <label className="modal-label">
+                Workspace{workspaceRequired && <span style={{ color: '#f87171' }}> *</span>}
+              </label>
+              <input className="modal-input" value={form.workspacePath} onChange={e => set('workspacePath', e.target.value)}
+                placeholder="/home/pi/files" />
+            </div>
+
+            {/* LLM URL */}
+            <div className="modal-field">
+              <label className="modal-label">LAN LLM URL{llmRequired && <span style={{ color: '#f87171' }}> *</span>}</label>
+              <input className="modal-input" value={form.llmUrl}
+                onChange={e => { set('llmUrl', e.target.value); setLlmModels([]); setLlmUrlStatus('idle') }}
+                onBlur={e => { if (e.target.value && !validateUrl(e.target.value)) fetchModels(e.target.value) }}
+                placeholder="http://192.168.1.14:1234"
+                style={llmUrlStatus === 'ok' ? { borderColor: '#4ade80' } : llmUrlStatus === 'err' ? { borderColor: '#f87171' } : undefined} />
+              {llmUrlStatus === 'loading' && <span style={{ fontSize: 10, color: 'var(--muted)', marginTop: 4, display: 'block' }}>⟳ Conectando…</span>}
+              {llmUrlStatus === 'ok'      && <span style={{ fontSize: 10, color: '#4ade80', marginTop: 4, display: 'block' }}>✓ {llmUrlMsg}</span>}
+              {llmUrlStatus === 'err'     && <span style={{ fontSize: 10, color: '#f87171', marginTop: 4, display: 'block' }}>✗ {llmUrlMsg}</span>}
+            </div>
+
+            {/* LLM Model */}
+            <div className="modal-field">
+              <label className="modal-label">Modelo LLM{llmRequired && <span style={{ color: '#f87171' }}> *</span>}</label>
+              {llmModels.length > 0
+                ? <select className="modal-input" value={form.llmModel} onChange={e => set('llmModel', e.target.value)}>
+                    <option value="">— selecciona —</option>
+                    {llmModels.map(m => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                : <input className="modal-input" value={form.llmModel} onChange={e => set('llmModel', e.target.value)} placeholder="google/gemma-4-12b" />
+              }
+            </div>
+
+            {/* Central URL */}
+            <div className="modal-field">
+              <label className="modal-label">CORTEX Central URL</label>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input className="modal-input" value={form.centralUrl} onChange={e => set('centralUrl', e.target.value)}
+                  placeholder="http://192.168.1.19:18083" style={{ flex: 1 }} />
+                <button type="button" onClick={() => set('centralUrl', serverUrl ?? window.location.origin)}
+                  style={{ padding: '0 10px', borderRadius: 6, border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted)', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                  title={serverUrl ?? window.location.origin}>
+                  Usar esta
+                </button>
               </div>
             </div>
+
+            {/* Force */}
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, cursor: 'pointer', userSelect: 'none' }}>
+              <input type="checkbox" checked={form.force} onChange={e => set('force', e.target.checked)}
+                style={{ accentColor: 'var(--accent)', width: 14, height: 14 }} />
+              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                Forzar reinstalación <span style={{ color: '#f87171' }}>(sobreescribe JARs y agentes aunque ya estén instalados)</span>
+              </span>
+            </label>
+
+            {reprovisioning && (
+              <div style={{ marginTop: 8, padding: '8px 10px', background: 'rgba(0,242,254,0.05)', border: '1px solid rgba(0,242,254,0.15)', borderRadius: 6, fontSize: 11, color: 'var(--accent)', fontFamily: 'var(--mono)' }}>
+                ⟳ {statusMsg}
+              </div>
+            )}
+            {status === 'err'           && <span style={{ fontSize: 11, color: '#f87171', marginTop: 6, display: 'block' }}>✗ {statusMsg}</span>}
+            {status === 'reprovisioned' && (
+              <div style={{ marginTop: 8, padding: '8px 10px', background: 'rgba(74,222,128,0.07)', border: '1px solid rgba(74,222,128,0.25)', borderRadius: 6, fontSize: 11, color: '#4ade80', fontFamily: 'var(--mono)' }}>
+                ✓ {statusMsg}
+              </div>
+            )}
           </div>
           <div className="modal-footer">
             <button type="button" className="modal-cancel" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="modal-submit" disabled={saving}>
-              {saved ? '✓ Guardado' : saving ? 'Guardando…' : 'Guardar'}
+            <button type="button" className="modal-submit" style={{ marginRight: 6 }}
+              disabled={saving || reprovisioning || (!form.sshPassword.trim() && !form.sshKeyPath.trim())}
+              title={(!form.sshPassword.trim() && !form.sshKeyPath.trim()) ? 'Ingresa contraseña o llave SSH para activar' : 'Aplica cambios en el nodo vía SSH'}
+              onClick={handleReprovision}>
+              {reprovisioning ? '⟳ Reproduciendo…' : 'Reprovisionar'}
+            </button>
+            <button type="submit" className="modal-submit" disabled={saving || reprovisioning}>
+              {status === 'saved' ? '✓ Guardado' : saving ? 'Guardando…' : 'Guardar'}
             </button>
           </div>
         </form>
@@ -1047,16 +1205,18 @@ export function NodesPage() {
   const offline = nodes.filter(n => n.status === 'uninstalled').length
   const [provisionOpen, setProvisionOpen] = useState(false)
 
-  // Remove pending card when node appears or job definitively failed
+  // Remove pending card only when the node re-registered AFTER the reprovision started
   useEffect(() => {
     pendingProvisions.forEach(p => {
-      const appeared = nodes.some(n => n.host === p.host)
-      if (appeared) removePendingProvision(p.jobId)
+      const node = nodes.find(n => n.host === p.host)
+      if (!node) return
+      const registeredAt = node.registeredAt ? new Date(node.registeredAt).getTime() : 0
+      if (registeredAt > p.addedAt) removePendingProvision(p.jobId)
     })
   }, [nodes, snapshot])
 
   function handleProvisioned(host: string, jobId: string) {
-    addPendingProvision({ host, jobId })
+    addPendingProvision({ host, jobId, addedAt: Date.now() })
     setProvisionOpen(false)
   }
 
@@ -1093,7 +1253,6 @@ export function NodesPage() {
               <NodeCard key={node.host} node={node} onProvision={() => setProvisionOpen(true)} />
             ))}
             {pendingProvisions
-              .filter(p => !nodes.some(n => n.host === p.host))
               .map(p => <PendingNodeCard key={p.jobId} host={p.host} jobId={p.jobId} onDismiss={() => removePendingProvision(p.jobId)} />)
             }
 
